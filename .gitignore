@@ -1,0 +1,8 @@
+Skills
+DATA
+.env
+.env.*
+!.env.example
+
+feature.md
+requirement.md

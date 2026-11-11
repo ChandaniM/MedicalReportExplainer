@@ -1,5 +1,0 @@
--r requirements.txt
-boto3-stubs[s3]==1.44.0
-mypy==2.4.1
-pytest==9.2.0
-ruff==0.17.4

@@ -35,13 +35,13 @@ export function ResultsActions({ reportId }: { reportId: string }) {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4 border-t border-line pt-8">
       {deleteReport.error && <ErrorNotice message={getErrorMessage(deleteReport.error)} />}
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <Link href={ROUTES.REVIEW} className={`${BUTTON_BASE_CLASS} ${BUTTON_VARIANT_CLASSES.secondary}`}>
           Edit values
         </Link>
-        <Button variant="danger" onClick={handleDelete} disabled={deleteReport.isPending}>
+        <Button variant="danger" className="text-sm" onClick={handleDelete} disabled={deleteReport.isPending}>
           {deleteReport.isPending ? 'Deleting...' : 'Delete report and start over'}
         </Button>
       </div>

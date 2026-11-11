@@ -60,8 +60,8 @@ export function ChatPanel({ reportId }: { reportId: string }) {
   };
 
   return (
-    <section aria-labelledby="chat-heading" className="space-y-4 rounded-xl border border-line bg-surface p-4">
-      <h2 id="chat-heading" className="text-xl font-bold">Ask about your report</h2>
+    <section aria-labelledby="chat-heading" className="space-y-6">
+      <h2 id="chat-heading" className="text-3xl">Ask about your report</h2>
       <ChatMessageList messages={messages} isWaiting={isSubmitting} />
       {sendMessage.error && <ErrorNotice message={getErrorMessage(sendMessage.error)} />}
 
@@ -74,7 +74,7 @@ export function ChatPanel({ reportId }: { reportId: string }) {
           className="grow"
           {...register('message')}
         />
-        <Button type="submit" disabled={isSubmitting} className="sm:mt-6">
+        <Button type="submit" disabled={isSubmitting} className="sm:mt-[1.875rem]">
           Send
         </Button>
       </form>

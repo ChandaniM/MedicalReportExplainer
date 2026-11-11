@@ -10,7 +10,7 @@ export function DemoBanner() {
   if (!config.useMockApi) return null;
 
   return (
-    <p className="bg-status-warn-bg px-4 py-2 text-center text-sm font-semibold text-status-warn-fg">
+    <p className="bg-status-warn-bg px-5 py-2 text-center text-sm text-status-warn-fg">
       {MESSAGES.DEMO_MODE}
     </p>
   );

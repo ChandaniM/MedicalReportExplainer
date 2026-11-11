@@ -84,6 +84,21 @@ describe('ResultsView', () => {
     expect(screen.queryByText('Unsourced claim')).not.toBeInTheDocument();
   });
 
+  it('groups unsourced explanations into one note instead of repeating it', async () => {
+    const grounded = ANALYSIS.explanations[0];
+    const noSource = { ...grounded, citations: [], insufficientContext: true };
+    const explanations = [
+      grounded,
+      { ...noSource, testId: 'hb', testName: 'Hemoglobin', whatItMeasures: 'Unsourced HB' },
+      { ...noSource, testId: 'mcv', testName: 'MCV', whatItMeasures: 'Unsourced MCV' },
+    ];
+    renderWithProviders(<ResultsWith analysis={{ ...ANALYSIS, explanations }} />);
+    expect(await screen.findByText('Measures LDL.')).toBeInTheDocument();
+    expect(screen.getByText('Hemoglobin, MCV')).toBeInTheDocument();
+    expect(screen.getAllByText(MESSAGES.NOT_ENOUGH_INFORMATION_MANY)).toHaveLength(1);
+    expect(screen.queryByText(/Unsourced/)).not.toBeInTheDocument();
+  });
+
   it('counts tests that could not be compared', async () => {
     const unknown: AnalyzedTest = { ...LDL, id: 'x', name: 'Odd test', status: 'UNKNOWN' };
     const analysis = { ...ANALYSIS, panels: [{ name: 'Other', tests: [unknown] }] };

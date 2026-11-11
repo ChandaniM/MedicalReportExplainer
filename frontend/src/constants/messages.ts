@@ -9,6 +9,8 @@ export const MESSAGES = {
     'These results are in a range that needs prompt medical attention. Contact your doctor today. If you feel unwell, call 112 or go to the nearest emergency department.',
   NOT_ENOUGH_INFORMATION:
     "I don't have enough information from trusted sources to explain this result. Please ask your doctor about it.",
+  NOT_ENOUGH_INFORMATION_MANY:
+    "I couldn't find enough in trusted sources to explain these results yet. Please ask your doctor about them.",
   CONSENT_LABEL:
     'I understand my report is sent to a third-party AI service (Anthropic) to read and explain it, and is deleted when I delete it or my session ends.',
   NO_REPORT_TITLE: 'No report loaded',

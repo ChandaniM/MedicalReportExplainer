@@ -1,18 +1,20 @@
-import { STATUS_DISPLAY } from '@/constants/status';
+import { STATUS_DISPLAY, STATUS_TONE_CLASSES } from '@/constants/status';
 import type { TestStatus } from '@/types/report';
 
 /**
- * Shows a test status with a symbol and word as well as color.
+ * Shows a test status as a small dot and a word, with an arrow where it helps.
  * @param props.status - The status from the backend
- * @returns The badge
+ * @returns The status label
  */
 export function StatusBadge({ status }: { status: TestStatus }) {
-  const { label, symbol, className } = STATUS_DISPLAY[status];
+  const { label, symbol, tone } = STATUS_DISPLAY[status];
+  const classes = STATUS_TONE_CLASSES[tone];
 
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-sm font-semibold ${className}`}>
-      <span aria-hidden="true">{symbol}</span>
+    <span className={`inline-flex items-center gap-2 text-sm whitespace-nowrap ${classes.text}`}>
+      <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${classes.dot}`} />
       {label}
+      {symbol && <span aria-hidden="true">{symbol}</span>}
     </span>
   );
 }

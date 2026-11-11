@@ -62,12 +62,16 @@ export function FileDropzone({ onSelect, error, disabled = false }: FileDropzone
         onDragOver={handleDragOver}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className={`block cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary ${
-          isDragging ? 'border-primary bg-primary-soft' : 'border-line-strong bg-surface hover:bg-primary-soft'
+        className={`flex cursor-pointer flex-col items-center rounded-2xl border border-dashed px-6 py-12 text-center transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-3 peer-focus-visible:outline-ink ${
+          isDragging ? 'border-ink bg-primary-soft' : 'border-line-strong bg-surface hover:border-ink-muted'
         }`}
       >
-        <span className="block text-lg font-semibold">Choose your lab report</span>
-        <span className="mt-1 block text-ink-muted">
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="mb-4 size-8 fill-none stroke-ink-muted stroke-[1.25]">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+          <path d="M14 3v5h5M9 13h6M9 17h4" />
+        </svg>
+        <span className="block font-medium">Choose your lab report</span>
+        <span className="mt-1 block text-sm text-ink-muted">
           or drag it here. PDF, JPG, or PNG, up to {MAX_UPLOAD_MB} MB.
         </span>
       </label>

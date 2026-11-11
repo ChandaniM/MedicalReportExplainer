@@ -3,7 +3,7 @@
 import { PDF_MIME_TYPE } from '@/constants/limits';
 import { useObjectUrl } from '@/hooks/useObjectUrl';
 
-const PREVIEW_CLASS = 'max-h-[28rem] w-full rounded-lg border border-line bg-surface object-contain';
+const PREVIEW_CLASS = 'max-h-[28rem] w-full rounded-2xl border border-line bg-surface object-contain';
 
 /**
  * Previews an uploaded PDF or image.

@@ -1,40 +1,56 @@
 @import "tailwindcss";
 
-/* Design tokens. Status pairs meet WCAG AA contrast for text. */
+/*
+ * Design tokens. A warm, quiet palette: paper and ink, with color kept for meaning only
+ * (attention and critical). Every text pair meets WCAG AA on the canvas.
+ */
 @theme {
-  --color-canvas: #f6f5f1;
+  --color-canvas: #fbfaf7;
   --color-surface: #ffffff;
-  --color-surface-muted: #f0efe9;
-  --color-ink: #1c2526;
-  --color-ink-muted: #4b5859;
-  --color-line: #dedcd3;
-  --color-line-strong: #8e948f;
+  --color-surface-muted: #f4f1eb;
+  --color-ink: #23211e;
+  --color-ink-muted: #6b665e;
+  --color-line: #e8e4dc;
+  --color-line-strong: #cfc9be;
 
-  --color-primary: #0f5e5b;
-  --color-primary-strong: #0a4543;
-  --color-primary-soft: #e3f0ee;
+  --color-primary: #23211e;
+  --color-primary-strong: #000000;
+  --color-primary-soft: #f1eee7;
 
-  --color-status-ok-bg: #dff3e4;
-  --color-status-ok-fg: #14532d;
-  --color-status-warn-bg: #fdf0c8;
-  --color-status-warn-fg: #713f12;
-  --color-status-danger-bg: #fde4e1;
-  --color-status-danger-fg: #8a1c14;
-  --color-status-neutral-bg: #e7e8e4;
-  --color-status-neutral-fg: #3a4445;
+  --color-status-ok-fg: #4f6b4a;
+  --color-status-warn-bg: #f8f0e1;
+  --color-status-warn-fg: #8a5a00;
+  --color-status-danger-bg: #fbefec;
+  --color-status-danger-fg: #a2331f;
+  --color-status-neutral-fg: #6b665e;
 }
 
 @theme inline {
   --font-sans: var(--font-source-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
 }
 
 body {
   background: var(--color-canvas);
   color: var(--color-ink);
   font-size: 1.0625rem;
+  line-height: 1.6;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+::selection {
+  background: var(--color-status-warn-bg);
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+  outline: 2px solid var(--color-ink);
+  outline-offset: 3px;
 }

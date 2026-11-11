@@ -1,15 +1,16 @@
 import type { ComponentProps } from 'react';
 
-type ButtonVariant = 'primary' | 'secondary' | 'danger';
+type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'danger';
 
 export const BUTTON_VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'bg-primary text-white hover:bg-primary-strong',
-  secondary: 'border border-line-strong bg-surface text-ink hover:bg-canvas',
-  danger: 'border border-status-danger-fg bg-surface text-status-danger-fg hover:bg-status-danger-bg',
+  primary: 'bg-primary px-6 text-white hover:bg-primary-strong',
+  secondary: 'border border-line-strong px-5 text-ink hover:border-ink',
+  quiet: 'px-1 text-ink-muted underline decoration-line-strong underline-offset-4 hover:text-ink hover:decoration-ink',
+  danger: 'px-1 text-status-danger-fg underline decoration-status-danger-fg/30 underline-offset-4 hover:decoration-status-danger-fg',
 };
 
 export const BUTTON_BASE_CLASS =
-  'inline-flex min-h-11 items-center justify-center rounded-lg px-5 py-2 font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60';
+  'inline-flex min-h-11 items-center justify-center rounded-full font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50';
 
 interface ButtonProps extends ComponentProps<'button'> {
   variant?: ButtonVariant;

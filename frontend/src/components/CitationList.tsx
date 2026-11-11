@@ -11,15 +11,21 @@ export function CitationList({ citations }: { citations: Citation[] }) {
   if (safeCitations.length === 0) return null;
 
   return (
-    <div className="mt-3 text-sm">
-      <p className="font-semibold">Sources</p>
-      <ul>
-        {safeCitations.map((citation) => (
-          <li key={citation.url}>
-            <a href={citation.url} target="_blank" rel="noopener noreferrer" className="text-primary underline">
+    <div className="mt-4 text-sm text-ink-muted">
+      <span>Source: </span>
+      <ul className="inline">
+        {safeCitations.map((citation, index) => (
+          <li key={citation.url} className="inline">
+            {index > 0 && ', '}
+            <a
+              href={citation.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
+            >
               {citation.title}
             </a>{' '}
-            <span className="text-ink-muted">({citation.source})</span>
+            ({citation.source})
           </li>
         ))}
       </ul>

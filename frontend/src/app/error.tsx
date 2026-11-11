@@ -10,9 +10,9 @@ import { MESSAGES } from '@/constants/messages';
  */
 export default function ErrorPage({ retry }: { error: unknown; retry: () => void }) {
   return (
-    <section role="alert" className="rounded-xl border border-line bg-surface p-6 text-center">
-      <p className="text-lg font-semibold">{MESSAGES.GENERIC_ERROR}</p>
-      <Button onClick={retry} className="mt-4">
+    <section role="alert" className="py-10">
+      <h1 className="text-3xl">{MESSAGES.GENERIC_ERROR}</h1>
+      <Button onClick={retry} className="mt-8">
         Try again
       </Button>
     </section>

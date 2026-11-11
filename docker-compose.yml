@@ -1,0 +1,80 @@
+# Local stack: Postgres (pgvector), LocalStack S3, api (Node), worker (Python), web (Next.js).
+# Usage: cp .env.example .env && docker compose up --build
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5433:5432" # host 5433 so a local Postgres on 5432 doesn't clash
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # S3-compatible storage for local development (production uses S3 in ap-south-1).
+  localstack:
+    image: localstack/localstack:4.4
+    environment:
+      SERVICES: s3
+      S3_BUCKET: ${S3_BUCKET}
+      S3_REGION: ${S3_REGION}
+      AWS_DEFAULT_REGION: ${S3_REGION}
+    ports:
+      - "4566:4566"
+    volumes:
+      - ./infra/localstack/init-s3.sh:/etc/localstack/init/ready.d/init-s3.sh:ro
+    healthcheck:
+      # Healthy only after the init script has created the bucket.
+      test: ["CMD-SHELL", "awslocal s3api head-bucket --bucket ${S3_BUCKET}"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  api:
+    build:
+      context: .
+      dockerfile: Backend/Dockerfile
+    env_file: .env
+    environment:
+      PORT: ${API_PORT}
+      MIGRATIONS_DIR: /app/db/migrations
+    ports:
+      - "${API_PORT}:${API_PORT}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: Procession_script/Dockerfile
+      target: runtime
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy # the api applies migrations before the worker polls
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL}
+        NEXT_PUBLIC_USE_MOCK_API: "false"
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:

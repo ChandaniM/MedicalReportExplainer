@@ -5,7 +5,7 @@
  */
 export function ErrorNotice({ message }: { message: string }) {
   return (
-    <p role="alert" className="rounded-lg bg-status-danger-bg px-4 py-3 text-status-danger-fg">
+    <p role="alert" className="border-l-2 border-status-danger-fg pl-4 text-status-danger-fg">
       {message}
     </p>
   );

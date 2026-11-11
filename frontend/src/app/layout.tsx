@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Source_Sans_3 } from 'next/font/google';
+import { Newsreader, Source_Sans_3 } from 'next/font/google';
 import Link from 'next/link';
 
 import { DemoBanner } from '@/components/DemoBanner';
@@ -10,6 +10,11 @@ import { Providers } from './providers';
 
 const sourceSans = Source_Sans_3({
   variable: '--font-source-sans',
+  subsets: ['latin'],
+});
+
+const newsreader = Newsreader({
+  variable: '--font-newsreader',
   subsets: ['latin'],
 });
 
@@ -26,16 +31,16 @@ export const metadata: Metadata = {
  */
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en" className={`${sourceSans.variable} h-full antialiased`}>
+    <html lang="en" className={`${sourceSans.variable} ${newsreader.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
         <DemoBanner />
-        <header className="border-b border-line bg-surface">
-          <p className="mx-auto w-full max-w-4xl px-4 py-3 text-lg font-bold text-primary">
-            <Link href={ROUTES.UPLOAD}>Medical Report Explainer</Link>
-          </p>
+        <header className="mx-auto w-full max-w-2xl px-5 pt-8 sm:pt-10">
+          <Link href={ROUTES.UPLOAD} className="font-serif text-lg text-ink">
+            Medical Report Explainer
+          </Link>
         </header>
         <Providers>
-          <main className="mx-auto w-full max-w-4xl grow px-4 py-8">{children}</main>
+          <main className="mx-auto w-full max-w-2xl grow px-5 pt-10 pb-20 sm:pt-14">{children}</main>
         </Providers>
       </body>
     </html>

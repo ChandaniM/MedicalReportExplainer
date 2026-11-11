@@ -55,13 +55,13 @@ export function ReviewForm({ report }: { report: ExtractedReport }) {
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-8">
       {fields.length === 0 ? (
-        <p className="rounded-lg border border-line bg-surface p-4 text-ink-muted">
-          No tests were found in this report. Add them by hand, or try a clearer photo.
+        <p className="text-ink-muted">
+          No tests were found in this report. You can add them by hand, or try a clearer photo.
         </p>
       ) : (
-        <ul className="space-y-3">
+        <ul>
           {fields.map((field, index) => (
             <ReviewTestRow
               key={field.fieldKey}
@@ -76,22 +76,22 @@ export function ReviewForm({ report }: { report: ExtractedReport }) {
       {errors.tests?.root?.message && <ErrorNotice message={errors.tests.root.message} />}
       {errors.tests?.message && <ErrorNotice message={errors.tests.message} />}
 
-      <Button variant="secondary" onClick={addTest}>
+      <Button variant="secondary" onClick={addTest} className="text-sm">
         Add a test
       </Button>
 
-      <div>
+      <div className="border-t border-line pt-8">
         <label className="flex items-start gap-3">
           <input
             type="checkbox"
             {...register('confirmed')}
             aria-invalid={Boolean(errors.confirmed)}
-            className="mt-1 size-5 shrink-0 accent-primary"
+            className="mt-1 size-4 shrink-0 accent-primary"
           />
           <span>I have checked these values against my report.</span>
         </label>
         {errors.confirmed && (
-          <p role="alert" className="mt-1 text-sm text-status-danger-fg">
+          <p role="alert" className="mt-1.5 pl-7 text-sm text-status-danger-fg">
             {errors.confirmed.message}
           </p>
         )}

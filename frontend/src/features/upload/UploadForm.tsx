@@ -56,12 +56,12 @@ export function UploadForm() {
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
+    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-8">
       <FileDropzone onSelect={handleFileSelect} error={errors.file?.message} disabled={isSubmitting} />
 
       {file && !errors.file && (
         <div>
-          <p className="mb-2 text-sm text-ink-muted">
+          <p className="mb-3 text-sm text-ink-muted">
             {file.name} ({formatBytes(file.size)})
           </p>
           <FilePreview file={file} />
@@ -74,12 +74,12 @@ export function UploadForm() {
             type="checkbox"
             {...register('consent')}
             aria-invalid={Boolean(errors.consent)}
-            className="mt-1 size-5 shrink-0 accent-primary"
+            className="mt-1 size-4 shrink-0 accent-primary"
           />
-          <span>{MESSAGES.CONSENT_LABEL}</span>
+          <span className="text-ink-muted">{MESSAGES.CONSENT_LABEL}</span>
         </label>
         {errors.consent && (
-          <p role="alert" className="mt-1 text-sm text-status-danger-fg">
+          <p role="alert" className="mt-1.5 pl-7 text-sm text-status-danger-fg">
             {errors.consent.message}
           </p>
         )}

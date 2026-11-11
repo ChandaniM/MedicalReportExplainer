@@ -18,13 +18,14 @@ export function ReviewView() {
   return (
     <>
       <ProgressSteps current="Review" />
-      <h1 className="text-2xl font-bold">Check what we read</h1>
-      <p className="mt-1 mb-4 text-ink-muted">
-        Compare each value with your report and fix anything that looks wrong.
+      <h1 className="text-4xl">Check what we read</h1>
+      <p className="mt-4 max-w-xl text-lg text-ink-muted">
+        Machines misread things sometimes. Take a minute to compare these with your report and fix anything that
+        looks off.
       </p>
 
       {report.warnings.length > 0 && (
-        <ul role="status" className="mb-4 rounded-lg bg-status-warn-bg px-4 py-3 text-status-warn-fg">
+        <ul role="status" className="mt-8 space-y-1 border-l-2 border-status-warn-fg pl-4 text-status-warn-fg">
           {report.warnings.map((warning) => (
             <li key={warning}>{warning}</li>
           ))}
@@ -32,15 +33,20 @@ export function ReviewView() {
       )}
 
       {file && (
-        <details className="mb-4">
-          <summary className="cursor-pointer font-semibold text-primary">Show my report</summary>
-          <div className="mt-3">
+        <details className="group mt-8">
+          <summary className="cursor-pointer text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+            <span className="group-open:hidden">Show my report</span>
+            <span className="hidden group-open:inline">Hide my report</span>
+          </summary>
+          <div className="mt-4">
             <FilePreview file={file} />
           </div>
         </details>
       )}
 
-      <ReviewForm key={report.reportId} report={report} />
+      <div className="mt-10">
+        <ReviewForm key={report.reportId} report={report} />
+      </div>
     </>
   );
 }

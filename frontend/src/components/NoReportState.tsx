@@ -10,10 +10,10 @@ import { ROUTES } from '@/constants/routes';
  */
 export function NoReportState() {
   return (
-    <section className="rounded-xl border border-line bg-surface p-6 text-center">
-      <h1 className="text-xl font-bold">{MESSAGES.NO_REPORT_TITLE}</h1>
-      <p className="mt-2 text-ink-muted">{MESSAGES.NO_REPORT_BODY}</p>
-      <Link href={ROUTES.UPLOAD} className={`mt-4 ${BUTTON_BASE_CLASS} ${BUTTON_VARIANT_CLASSES.primary}`}>
+    <section className="py-10">
+      <h1 className="text-3xl">{MESSAGES.NO_REPORT_TITLE}</h1>
+      <p className="mt-3 max-w-md text-ink-muted">{MESSAGES.NO_REPORT_BODY}</p>
+      <Link href={ROUTES.UPLOAD} className={`mt-8 ${BUTTON_BASE_CLASS} ${BUTTON_VARIANT_CLASSES.primary}`}>
         Upload a report
       </Link>
     </section>

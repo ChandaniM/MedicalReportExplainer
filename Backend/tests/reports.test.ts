@@ -40,7 +40,8 @@ describe('POST /api/v1/reports/upload', () => {
     const json = JSON.parse(await readFile(path.join(config.uploadDir, `${res.body.data.id}.json`), 'utf8'));
 
     expect(json).toMatchObject({ id: res.body.data.id, originalName: 'report.pdf', mimeType: 'application/pdf' });
-    expect(json.pages).toEqual([{ page: 1, text: 'Hemoglobin 13.5 g/dL' }]);
+    expect(json.parser).toBe('pdfplumber');
+    expect(json.pages[0]).toMatchObject({ page: 1, text: 'Hemoglobin 13.5 g/dL' });
   });
 
   it('writes a JSON file with no pages for an image', async () => {

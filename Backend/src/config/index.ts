@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import path from 'node:path';
 import { z } from 'zod';
 
 /** Schema describing every environment variable the API needs. */
@@ -10,6 +11,9 @@ const envSchema = z.object({
   MAX_FILE_SIZE_MB: z.coerce.number().positive().default(10),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+  PYTHON_BIN: z.string().min(1).default('../Procession_script/.venv/bin/python'),
+  PARSER_SCRIPT_PATH: z.string().min(1).default('../Procession_script/parse_report.py'),
+  PARSER_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -33,4 +37,7 @@ export const config = Object.freeze({
   maxFileSizeBytes: Math.floor(env.MAX_FILE_SIZE_MB * BYTES_PER_MB),
   rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
   rateLimitMax: env.RATE_LIMIT_MAX,
+  pythonBin: path.resolve(env.PYTHON_BIN),
+  parserScriptPath: path.resolve(env.PARSER_SCRIPT_PATH),
+  parserTimeoutMs: env.PARSER_TIMEOUT_MS,
 });

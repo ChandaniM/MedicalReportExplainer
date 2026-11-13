@@ -1,0 +1,33 @@
+import cors from 'cors';
+import express, { type Express } from 'express';
+import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
+import { config } from './config/index.js';
+import { API_PATHS, JSON_BODY_LIMIT } from './constants/index.js';
+import { errorHandler, notFound } from './middleware/errorHandler.js';
+import { requestId } from './middleware/requestId.js';
+import { reportRouter } from './routes/report.routes.js';
+
+/**
+ * Builds the Express app with security middleware, routes, and central error handling.
+ * Kept separate from `server.ts` so tests can use it without opening a port.
+ * @returns The configured Express application
+ */
+export function createApp(): Express {
+  const app = express();
+
+  app.use(requestId);
+  app.use(helmet());
+  app.use(cors({ origin: config.corsOrigins }));
+  app.use(express.json({ limit: JSON_BODY_LIMIT }));
+  app.use(rateLimit({ windowMs: config.rateLimitWindowMs, limit: config.rateLimitMax }));
+
+  app.get(API_PATHS.HEALTH, (_req, res) => {
+    res.json({ success: true, data: { status: 'ok' } });
+  });
+  app.use(`${API_PATHS.PREFIX}${API_PATHS.REPORTS}`, reportRouter);
+
+  app.use(notFound);
+  app.use(errorHandler);
+  return app;
+}

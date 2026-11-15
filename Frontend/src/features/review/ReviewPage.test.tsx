@@ -120,6 +120,13 @@ describe('ReviewPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/taking too long/i);
   });
 
+  it('shows Review as the current step, with the file name', async () => {
+    mockFetch(result('processing'));
+    renderPage();
+    expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('Review');
+    expect(screen.getByText('blood test.pdf')).toBeInTheDocument();
+  });
+
   it('goes back to the upload page', async () => {
     mockFetch(result('processing'));
     const onBack = vi.fn();

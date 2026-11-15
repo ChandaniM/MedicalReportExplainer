@@ -1,4 +1,5 @@
-import { StatusMessage } from '../../components/StatusMessage';
+import { PageHeader } from '../../components/PageHeader';
+import { ErrorCard, LoadingCard } from '../../components/StateCard';
 import { REPORT_STATUS } from '../../constants/api';
 import { MESSAGES } from '../../constants/messages';
 import { useReportResult } from '../../hooks/useReportResult';
@@ -6,6 +7,7 @@ import type { UploadedReport } from '../../types/report';
 import { ReportEditor } from './ReportEditor';
 
 const TITLE_ID = 'review-title';
+const REVIEW_STEP = 2;
 
 interface ReviewPageProps {
   /** The report that was just uploaded. */
@@ -25,24 +27,23 @@ export function ReviewPage({ report, onBack, onExplained }: ReviewPageProps) {
 
   /** Picks what to show below the header for the current state. */
   const renderContent = () => {
-    if (error) return <StatusMessage error text={error.message} />;
-    if (timedOut) return <StatusMessage error text={MESSAGES.ERROR_EXTRACTION_TIMEOUT} />;
-    if (data?.status === REPORT_STATUS.FAILED) return <StatusMessage error text={MESSAGES.ERROR_EXTRACTION_FAILED} />;
-    if (data?.status !== REPORT_STATUS.DONE) return <StatusMessage text={MESSAGES.READING} />;
+    if (error) return <ErrorCard text={error.message} />;
+    if (timedOut) return <ErrorCard text={MESSAGES.ERROR_EXTRACTION_TIMEOUT} />;
+    if (data?.status === REPORT_STATUS.FAILED) return <ErrorCard text={MESSAGES.ERROR_EXTRACTION_FAILED} />;
+    if (data?.status !== REPORT_STATUS.DONE) return <LoadingCard title={MESSAGES.READING} hint={MESSAGES.READING_HINT} />;
     return <ReportEditor reportId={report.id} initialData={data.report.data} onExplained={onExplained} />;
   };
 
   return (
     <section className="review" aria-labelledby={TITLE_ID}>
-      <header className="review__header">
-        <div>
-          <h1 id={TITLE_ID} className="review__title">{MESSAGES.REVIEW_TITLE}</h1>
-          <p className="review__file">{report.originalName}</p>
-        </div>
-        <button type="button" className="button-secondary" onClick={onBack}>
-          {MESSAGES.UPLOAD_ANOTHER}
-        </button>
-      </header>
+      <PageHeader
+        title={MESSAGES.REVIEW_TITLE}
+        titleId={TITLE_ID}
+        fileName={report.originalName}
+        step={REVIEW_STEP}
+        actionLabel={MESSAGES.UPLOAD_ANOTHER}
+        onAction={onBack}
+      />
       {renderContent()}
     </section>
   );

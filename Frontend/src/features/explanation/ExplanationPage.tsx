@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { StatusMessage } from '../../components/StatusMessage';
+import { PageHeader } from '../../components/PageHeader';
+import { ErrorCard, LoadingCard } from '../../components/StateCard';
 import { DIET, REPORT_STATUS, TEST_STATUS } from '../../constants/api';
 import { MESSAGES } from '../../constants/messages';
 import { useExplanationResult } from '../../hooks/useExplanationResult';
@@ -11,6 +12,7 @@ import { OtherResults } from './OtherResults';
 import { TestExplanationCard } from './TestExplanationCard';
 
 const TITLE_ID = 'explanation-title';
+const EXPLANATION_STEP = 3;
 const ATTENTION_STATUSES: TestStatus[] = [TEST_STATUS.HIGH, TEST_STATUS.LOW, TEST_STATUS.ABNORMAL];
 
 interface ExplanationPageProps {
@@ -31,24 +33,23 @@ export function ExplanationPage({ report, onEdit }: ExplanationPageProps) {
 
   /** Picks what to show below the header for the current state. */
   const renderContent = () => {
-    if (error) return <StatusMessage error text={error.message} />;
-    if (timedOut) return <StatusMessage error text={MESSAGES.ERROR_EXPLANATION_TIMEOUT} />;
-    if (data?.status === REPORT_STATUS.FAILED) return <StatusMessage error text={MESSAGES.ERROR_EXPLANATION_FAILED} />;
-    if (data?.status !== REPORT_STATUS.DONE) return <StatusMessage text={MESSAGES.EXPLAINING_WAIT} />;
+    if (error) return <ErrorCard text={error.message} />;
+    if (timedOut) return <ErrorCard text={MESSAGES.ERROR_EXPLANATION_TIMEOUT} />;
+    if (data?.status === REPORT_STATUS.FAILED) return <ErrorCard text={MESSAGES.ERROR_EXPLANATION_FAILED} />;
+    if (data?.status !== REPORT_STATUS.DONE) return <LoadingCard title={MESSAGES.EXPLAINING_WAIT} hint={MESSAGES.EXPLAINING_HINT} />;
     return <ExplanationContent reportId={report.id} explanation={data.explanation} />;
   };
 
   return (
     <section className="review" aria-labelledby={TITLE_ID}>
-      <header className="review__header">
-        <div>
-          <h1 id={TITLE_ID} className="review__title">{MESSAGES.EXPLANATION_TITLE}</h1>
-          <p className="review__file">{report.originalName}</p>
-        </div>
-        <button type="button" className="button-secondary" onClick={onEdit}>
-          {MESSAGES.EDIT_REPORT}
-        </button>
-      </header>
+      <PageHeader
+        title={MESSAGES.EXPLANATION_TITLE}
+        titleId={TITLE_ID}
+        fileName={report.originalName}
+        step={EXPLANATION_STEP}
+        actionLabel={MESSAGES.EDIT_REPORT}
+        onAction={onEdit}
+      />
       {renderContent()}
     </section>
   );

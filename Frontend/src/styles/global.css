@@ -52,6 +52,7 @@ main { width: 100%; max-width: var(--page-width); margin: 0 auto; padding: var(-
 main.page--wide { max-width: var(--page-width-wide); align-self: flex-start; }
 
 .upload { display: grid; gap: var(--space); }
+.upload-page { display: grid; gap: 28px; }
 
 .visually-hidden {
   position: absolute;
@@ -126,9 +127,46 @@ button:focus-visible { outline: 2px solid var(--color-text); outline-offset: 3px
 
 /* Review page */
 .review { display: grid; gap: 24px; padding-block: 32px; }
-.review__header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space); }
 .review__title { margin: 0; font-size: 1.75rem; font-weight: 600; line-height: 1.2; }
-.review__file { margin: 4px 0 0; color: var(--color-muted); overflow-wrap: anywhere; }
+
+/* Page header (pages 2 and 3) */
+.page-header { display: grid; gap: 20px; }
+.page-header__row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space); }
+.page-header__text { display: grid; gap: 10px; justify-items: start; min-width: 0; }
+
+.steps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 0.9rem; }
+.steps--centered { justify-content: center; }
+.steps__item { display: flex; align-items: center; gap: 8px; color: var(--color-muted); }
+.steps__item + .steps__item::before { content: ''; width: 28px; height: 1px; background: var(--color-border); }
+.steps__dot {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.steps__item--current { color: var(--color-text); font-weight: 600; }
+.steps__item--current .steps__dot { background: var(--color-text); border-color: var(--color-text); color: var(--color-button-text); }
+.steps__item--done .steps__dot { background: var(--color-success-bg); border-color: var(--color-success-bg); color: var(--color-success); }
+
+.file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 12px 4px 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-soft);
+  border-radius: 999px;
+  font-size: 0.9rem;
+  color: var(--color-muted);
+}
+.file-chip svg { flex-shrink: 0; }
+.file-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review__cards { display: grid; gap: var(--space); }
 
 .card {
@@ -280,6 +318,51 @@ button:focus-visible { outline: 2px solid var(--color-text); outline-offset: 3px
 .chat__message--assistant { justify-self: start; background: var(--color-chip-bg); border-bottom-left-radius: 4px; }
 .chat__author { display: block; margin-bottom: 2px; font-size: 0.75rem; font-weight: 600; opacity: 0.75; }
 .chat__text { margin: 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Loading and error cards (pages 2 and 3) */
+.state-card {
+  display: grid;
+  gap: 20px;
+  padding: 24px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-box);
+  box-shadow: var(--shadow-box);
+}
+.state-card__head { display: flex; align-items: flex-start; gap: 14px; }
+.state-card__title { margin: 0; font-size: 1.05rem; font-weight: 600; }
+.state-card__hint { margin: 4px 0 0; color: var(--color-muted); line-height: 1.5; }
+.state-card--error { background: var(--color-flag-bg); border-color: rgb(163 58 44 / 0.25); color: var(--color-error); }
+.state-card__icon { flex-shrink: 0; margin-top: 1px; }
+
+.spinner {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border: 2.5px solid var(--color-border-soft);
+  border-top-color: var(--color-text);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+.skeleton { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.skeleton__row { display: grid; gap: 8px; }
+.skeleton__bar {
+  height: 40px;
+  border-radius: var(--radius-input);
+  background: linear-gradient(90deg, var(--color-icon-bg) 0%, var(--color-surface-hover) 50%, var(--color-icon-bg) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+.skeleton__bar--label { width: 40%; height: 12px; border-radius: 4px; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner, .skeleton__bar { animation: none; }
+}
 
 /* Small screens: each test row becomes a stacked card. */
 @media (max-width: 640px) {

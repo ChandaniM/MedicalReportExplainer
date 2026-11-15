@@ -3,9 +3,9 @@ import { access, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from '../config/index.js';
 import { ACCEPTED_FILE_TYPES, ERROR_CODES, HTTP_STATUS, INVALID_FILE_TYPE_MESSAGE, REPORT_STATUS } from '../constants/index.js';
-import type { ReportResult, UploadedReport } from '../types/report.js';
+import type { ExtractedReport, ReportData, ReportResult, UploadedReport } from '../types/report.js';
 import { AppError } from '../utils/AppError.js';
-import { extractReportFile, readExtractedReport } from './extraction.service.js';
+import { extractReportFile, readExtractedReport, writeExtractedReport } from './extraction.service.js';
 import { GeminiError } from './gemini/geminiClient.js';
 
 /**
@@ -120,4 +120,33 @@ export async function getReportResult(id: string): Promise<ReportResult> {
   if (failedReportIds.has(id)) return { id, status: REPORT_STATUS.FAILED };
   if (await reportFileExists(id)) return { id, status: REPORT_STATUS.PROCESSING };
   throw new AppError(HTTP_STATUS.NOT_FOUND, ERROR_CODES.NOT_FOUND, 'Report not found');
+}
+
+/**
+ * Reads a report's extracted JSON, for steps that need it to exist (saving, explaining).
+ * @param id - Report id (already validated as a UUID)
+ * @returns The extracted report
+ * @throws {AppError} 404 if the report does not exist, 409 if it is still being read or failed
+ */
+export async function getExtractedReportOrThrow(id: string): Promise<ExtractedReport> {
+  const report = await readExtractedReport(id);
+  if (report) return report;
+  if (failedReportIds.has(id) || (await reportFileExists(id))) {
+    throw new AppError(HTTP_STATUS.CONFLICT, ERROR_CODES.REPORT_NOT_READY, 'This report has not been read yet');
+  }
+  throw new AppError(HTTP_STATUS.NOT_FOUND, ERROR_CODES.NOT_FOUND, 'Report not found');
+}
+
+/**
+ * Saves the user's edits over the extracted data of a report.
+ * @param id - Report id (already validated as a UUID)
+ * @param data - Edited report data (already validated)
+ * @returns The saved report
+ * @throws {AppError} 404 if the report does not exist, 409 if it is still being read or failed
+ */
+export async function saveReportData(id: string, data: ReportData): Promise<ReportResult> {
+  const current = await getExtractedReportOrThrow(id);
+  const report = { ...current, data, editedAt: new Date().toISOString() };
+  await writeExtractedReport(report);
+  return { id, status: REPORT_STATUS.DONE, report };
 }

@@ -1,5 +1,5 @@
-import { API_ENDPOINTS, UPLOAD_FIELD_NAME } from '../constants/api';
-import type { ReportResult, UploadedReport } from '../types/report';
+import { API_ENDPOINTS, JSON_CONTENT_TYPE, UPLOAD_FIELD_NAME } from '../constants/api';
+import type { ReportData, ReportResult, UploadedReport } from '../types/report';
 import { request } from './apiClient';
 
 /**
@@ -22,4 +22,19 @@ export async function uploadReport(file: File): Promise<UploadedReport> {
  */
 export async function getReport(id: string): Promise<ReportResult> {
   return request<ReportResult>(API_ENDPOINTS.REPORT(id));
+}
+
+/**
+ * Saves the user's edits to a report's extracted data.
+ * @param id - Report id
+ * @param data - The edited report data
+ * @returns The saved report
+ * @throws {ApiError} When the data is invalid, the report is not ready, or the backend is unreachable
+ */
+export async function saveReport(id: string, data: ReportData): Promise<ReportResult> {
+  return request<ReportResult>(API_ENDPOINTS.REPORT(id), {
+    method: 'PUT',
+    headers: { 'Content-Type': JSON_CONTENT_TYPE },
+    body: JSON.stringify(data),
+  });
 }

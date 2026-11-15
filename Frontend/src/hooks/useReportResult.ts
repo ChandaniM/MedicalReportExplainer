@@ -1,29 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { config } from '../config';
-import { REPORT_QUERY_KEY, REPORT_STATUS } from '../constants/api';
-import type { ApiError } from '../services/apiClient';
+import { REPORT_QUERY_KEY } from '../constants/api';
 import { getReport } from '../services/reportService';
-import type { ReportResult } from '../types/report';
+import { usePolledResult } from './usePolledResult';
 
 /**
- * Asks the backend for a report's extracted JSON, again every `pollIntervalMs` while it is
- * still processing, and stops once it is done, has failed, or `pollTimeoutMs` has passed.
+ * Waits for a report's extracted JSON (see usePolledResult).
  * @param reportId - Report id returned by the upload
- * @returns The query, plus `timedOut` when the report was still processing at the time limit
+ * @returns The polled query, plus `timedOut`
  */
 export function useReportResult(reportId: string) {
-  const [startedAt] = useState(Date.now);
-
-  /** True once the last answer arrived after the time limit. */
-  const isPastLimit = (answeredAt: number) => answeredAt - startedAt >= config.pollTimeoutMs;
-
-  const query = useQuery<ReportResult, ApiError>({
-    queryKey: [REPORT_QUERY_KEY, reportId],
-    queryFn: () => getReport(reportId),
-    refetchInterval: ({ state }) =>
-      state.data?.status === REPORT_STATUS.PROCESSING && !isPastLimit(state.dataUpdatedAt) ? config.pollIntervalMs : false,
-  });
-  const timedOut = query.data?.status === REPORT_STATUS.PROCESSING && isPastLimit(query.dataUpdatedAt);
-  return { ...query, timedOut };
+  return usePolledResult([REPORT_QUERY_KEY, reportId], () => getReport(reportId));
 }

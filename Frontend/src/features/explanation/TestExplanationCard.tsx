@@ -1,0 +1,74 @@
+import { MESSAGES } from '../../constants/messages';
+import type { Diet, ExplainedTest } from '../../types/explanation';
+import { StatusBadge } from './StatusBadge';
+
+/**
+ * A titled list, shown only when it has items.
+ * @param props.title - Heading
+ * @param props.items - Items to list
+ * @param props.chips - Shows the items as small chips instead of bullets
+ * @returns The list, or nothing when empty
+ */
+function TitledList({ title, items, chips = false }: { title: string; items: string[]; chips?: boolean }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="explained__block">
+      <h4 className="explained__subtitle">{title}</h4>
+      <ul className={chips ? 'chips' : 'bullets'}>
+        {items.map((item) => (
+          <li key={item} className={chips ? 'chip' : undefined}>{item}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Full explanation of one result that needs attention: what it is, what it means,
+ * common reasons, foods for the chosen diet, foods to limit, and healthy habits.
+ * @param props.test - The explained test
+ * @param props.diet - Which food list to show
+ * @returns The card
+ */
+export function TestExplanationCard({ test, diet }: { test: ExplainedTest; diet: Diet }) {
+  const unit = test.unit ? ` ${test.unit}` : '';
+  // Some reports print the unit inside the range already ("4 - 10 thou/uL").
+  const rangeText = test.range && test.unit && !test.range.includes(test.unit) ? `${test.range}${unit}` : test.range;
+  return (
+    <article className="card explained">
+      <header className="explained__header">
+        <h3 className="explained__name">{test.name}</h3>
+        <StatusBadge status={test.status} />
+      </header>
+      <dl className="explained__numbers">
+        <div>
+          <dt>{MESSAGES.YOUR_RESULT}</dt>
+          <dd>{test.value}{unit}</dd>
+        </div>
+        {rangeText && (
+          <div>
+            <dt>{MESSAGES.NORMAL_RANGE}</dt>
+            <dd>{rangeText}</dd>
+          </div>
+        )}
+      </dl>
+
+      {test.whatItMeasures && (
+        <div className="explained__block">
+          <h4 className="explained__subtitle">{MESSAGES.WHAT_IT_MEASURES}</h4>
+          <p>{test.whatItMeasures}</p>
+        </div>
+      )}
+      {test.whatThisMeans && (
+        <div className="explained__block">
+          <h4 className="explained__subtitle">{MESSAGES.WHAT_IT_MEANS}</h4>
+          <p>{test.whatThisMeans}</p>
+        </div>
+      )}
+      <TitledList title={MESSAGES.COMMON_REASONS} items={test.commonReasons} />
+      <TitledList title={MESSAGES.FOODS_THAT_HELP} items={test.foodSuggestions[diet]} chips />
+      <TitledList title={MESSAGES.FOODS_TO_LIMIT} items={test.foodSuggestions.limit} chips />
+      <TitledList title={MESSAGES.HABITS} items={test.lifestyleTips} />
+    </article>
+  );
+}

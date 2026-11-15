@@ -3,7 +3,7 @@ import { config } from '../../config';
 import { ACCEPT_ATTRIBUTE } from '../../constants/api';
 import { MESSAGES } from '../../constants/messages';
 import { useUploadReport } from '../../hooks/useUploadReport';
-import { ReportResult } from './ReportResult';
+import type { UploadedReport } from '../../types/report';
 import { reportFileSchema } from './uploadSchema';
 
 const INPUT_ID = 'report-file';
@@ -12,10 +12,11 @@ const ERROR_ID = 'report-file-error';
 
 /**
  * A drop box for one lab report (click to choose or drag it in) and a Submit button
- * that sends the file to the backend, then shows the JSON extracted from it.
+ * that sends the file to the backend.
+ * @param props.onUploaded - Called with the stored report once the backend accepts the file
  * @returns The upload form
  */
-export function UploadForm() {
+export function UploadForm({ onUploaded }: { onUploaded: (report: UploadedReport) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -56,7 +57,7 @@ export function UploadForm() {
       setValidationError(result.error.issues[0]?.message ?? MESSAGES.ERROR_REQUIRED);
       return;
     }
-    upload.mutate(result.data);
+    upload.mutate(result.data, { onSuccess: (report) => onUploaded(report) });
   };
 
   const errorMessage = validationError ?? upload.error?.message;
@@ -100,7 +101,6 @@ export function UploadForm() {
           {errorMessage}
         </p>
       )}
-      {upload.data && <ReportResult reportId={upload.data.id} />}
 
       <button type="submit" disabled={upload.isPending}>
         {upload.isPending ? MESSAGES.SUBMITTING : MESSAGES.SUBMIT}

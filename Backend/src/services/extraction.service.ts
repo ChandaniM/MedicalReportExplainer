@@ -1,16 +1,12 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import { config } from '../config/index.js';
+import { readFile } from 'node:fs/promises';
 import type { ExtractedReport, ReportData, UploadedReport } from '../types/report.js';
 import { EXTRACTION_PROMPT, EXTRACTION_SCHEMA } from './gemini/extractionPrompt.js';
 import { generateJsonFromFile } from './gemini/geminiClient.js';
-
-const JSON_EXTENSION = '.json';
-const JSON_INDENT = 2;
+import { readReportDocument, REPORT_DOCUMENT, writeReportDocument } from './storage.service.js';
 
 /**
  * Reads a stored report from its location, sends it with the extraction prompt to Gemini,
- * and writes the result as a JSON file with the same name in the same folder.
+ * and stores the result as the report's extracted JSON.
  * @param filePath - Where the report file is stored
  * @param report - Metadata of the stored report, copied into the JSON
  * @returns Where the JSON was written, and its contents
@@ -33,26 +29,25 @@ export async function extractReportFile(filePath: string, report: UploadedReport
     data: result.data,
   };
 
-  const { dir, name } = path.parse(filePath);
-  const jsonPath = path.join(dir, `${name}${JSON_EXTENSION}`);
-  await writeFile(jsonPath, JSON.stringify(extracted, null, JSON_INDENT));
-
+  const jsonPath = await writeExtractedReport(extracted);
   return { jsonPath, extracted };
 }
 
 /**
- * Reads the extracted JSON of a report. It is a local file for now; when the JSON moves to
- * S3/LocalStack, only this function (and the write above) needs to change.
+ * Writes a report's extracted JSON, replacing any previous version.
+ * @param extracted - The full extracted report
+ * @returns Where it was written
+ */
+export async function writeExtractedReport(extracted: ExtractedReport): Promise<string> {
+  return writeReportDocument(extracted.id, REPORT_DOCUMENT.EXTRACTED, extracted);
+}
+
+/**
+ * Reads the extracted JSON of a report.
  * @param id - Report id (already validated as a UUID)
  * @returns The extracted report, or null if its JSON does not exist yet
  * @throws When the file exists but cannot be read or parsed
  */
 export async function readExtractedReport(id: string): Promise<ExtractedReport | null> {
-  try {
-    const json = await readFile(path.join(config.uploadDir, `${id}${JSON_EXTENSION}`), 'utf8');
-    return JSON.parse(json) as ExtractedReport;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw err;
-  }
+  return readReportDocument<ExtractedReport>(id, REPORT_DOCUMENT.EXTRACTED);
 }

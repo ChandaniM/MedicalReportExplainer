@@ -240,10 +240,158 @@ describe('GET /api/v1/reports/:id', () => {
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
 
+  it('PUT saves the edited data over the extracted JSON', async () => {
+    mockGemini(geminiOk(EXTRACTED));
+    const id = await upload();
+    await waitForLog(logSpy);
+    const edited = { ...EXTRACTED, tests: [{ ...EXTRACTED.tests[0], value: '12.4', flag: null }], notes: ['Re-checked'] };
+
+    const res = await request(app).put(`/api/v1/reports/${id}`).send(edited);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ id, status: 'done', report: { data: edited } });
+    const json = await readExtracted(id);
+    expect(json.data).toEqual(edited);
+    expect(json.editedAt).toEqual(expect.any(String));
+    expect(json.model).toBe('test-model');
+  });
+
+  it('PUT returns 400 when a test has no name', async () => {
+    mockGemini(geminiOk(EXTRACTED));
+    const id = await upload();
+    await waitForLog(logSpy);
+    const res = await request(app).put(`/api/v1/reports/${id}`).send({ ...EXTRACTED, tests: [{ ...EXTRACTED.tests[0], name: ' ' }] });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({ code: 'VALIDATION_ERROR', message: 'Every test needs a name' });
+  });
+
+  it('PUT returns 409 while the report is still being read', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+    const id = await upload();
+    const res = await request(app).put(`/api/v1/reports/${id}`).send(EXTRACTED);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('REPORT_NOT_READY');
+  });
+
+  it('PUT returns 404 for an unknown report id', async () => {
+    const res = await request(app).put('/api/v1/reports/00000000-0000-4000-8000-000000000000').send(EXTRACTED);
+    expect(res.status).toBe(404);
+  });
+
   it('returns 400 for an id that is not a UUID', async () => {
     const res = await request(app).get('/api/v1/reports/..%2F..%2Fpackage');
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('explanation', () => {
+  const EXPLAINED = {
+    summary: 'Your hemoglobin is slightly low.',
+    tests: [
+      {
+        id: 't1',
+        whatItMeasures: 'The part of red blood cells that carries oxygen.',
+        whatThisMeans: 'A little below the usual range.',
+        commonReasons: ['Not enough iron-rich food'],
+        foodSuggestions: { vegetarian: ['Palak sabzi'], nonVegetarian: ['Eggs'], limit: ['Tea after meals'] },
+        lifestyleTips: ['Eat amla with meals'],
+      },
+      {
+        id: 't2',
+        whatItMeasures: 'Cells that fight infection.',
+        whatThisMeans: 'In the usual range.',
+        commonReasons: ['should be dropped'],
+        foodSuggestions: { vegetarian: ['should be dropped'], nonVegetarian: [], limit: [] },
+        lifestyleTips: [],
+      },
+    ],
+    questionsForDoctor: ['Should I check my iron?'],
+  };
+  const TWO_TESTS = {
+    ...EXTRACTED,
+    patient: { ...EXTRACTED.patient, name: 'Asha Rao', patientId: 'P-123' },
+    tests: [
+      EXTRACTED.tests[0],
+      { section: 'Haematology', name: 'WBC', value: '7.6', unit: 'thou/uL', range: '4 - 10', flag: null },
+    ],
+  };
+
+  /** Uploads a PDF, waits until it is read, and returns its id. */
+  const uploadAndRead = async () => {
+    mockGemini(geminiOk(TWO_TESTS));
+    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    await waitForLog(logSpy);
+    logSpy.mockClear();
+    return id;
+  };
+
+  it('explains the saved report: code sets the status, Gemini writes the words', async () => {
+    const id = await uploadAndRead();
+    const fetchMock = mockGemini(geminiOk(EXPLAINED));
+
+    const started = await request(app).post(`/api/v1/reports/${id}/explain`);
+    expect(started.status).toBe(202);
+    expect(started.body.data).toEqual({ id, status: 'processing' });
+    await waitForLog(logSpy);
+
+    const res = await request(app).get(`/api/v1/reports/${id}/explanation`);
+    expect(res.status).toBe(200);
+    const { explanation } = res.body.data;
+    expect(res.body.data.status).toBe('done');
+    expect(explanation.summary).toBe(EXPLAINED.summary);
+    expect(explanation.disclaimer).toMatch(/not a diagnosis/i);
+    expect(explanation.tests[0]).toMatchObject({ name: 'Hemoglobin', status: 'low', foodSuggestions: EXPLAINED.tests[0]!.foodSuggestions });
+    // Normal results never carry advice, even if Gemini returned some.
+    expect(explanation.tests[1]).toMatchObject({ name: 'WBC', status: 'normal', commonReasons: [], lifestyleTips: [] });
+    expect(explanation.tests[1].foodSuggestions.vegetarian).toEqual([]);
+
+    // Only age, sex and results go to Gemini, never the name or patient id; and no file.
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const sent = JSON.stringify(JSON.parse(init.body as string).contents);
+    expect(sent).not.toContain('Asha Rao');
+    expect(sent).not.toContain('P-123');
+    expect(sent).not.toContain('inlineData');
+    expect(sent).toContain('\\"status\\":\\"low\\"');
+  });
+
+  it('uses the edits the user saved', async () => {
+    const id = await uploadAndRead();
+    await request(app).put(`/api/v1/reports/${id}`).send({ ...TWO_TESTS, tests: [{ ...TWO_TESTS.tests[0], value: '13' }] });
+    const fetchMock = mockGemini(geminiOk({ ...EXPLAINED, tests: [EXPLAINED.tests[0]] }));
+
+    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await waitForLog(logSpy);
+    const res = await request(app).get(`/api/v1/reports/${id}/explanation`);
+    expect(res.body.data.explanation.tests).toHaveLength(1);
+    expect(res.body.data.explanation.tests[0]).toMatchObject({ value: '13', status: 'normal', commonReasons: [] });
+    expect(JSON.stringify(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string))).toContain('13');
+  });
+
+  it('reports "failed" when Gemini fails', async () => {
+    const id = await uploadAndRead();
+    mockGemini({ status: 400, body: { error: { message: 'bad' } } });
+    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await waitForLog(errorSpy);
+
+    const res = await request(app).get(`/api/v1/reports/${id}/explanation`);
+    expect(res.body.data).toEqual({ id, status: 'failed' });
+  });
+
+  it('returns 409 when the report has not been read yet', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    const res = await request(app).post(`/api/v1/reports/${id}/explain`);
+    expect(res.status).toBe(409);
+  });
+
+  it('returns 404 when no explanation was asked for, or the report does not exist', async () => {
+    const id = await uploadAndRead();
+    expect((await request(app).get(`/api/v1/reports/${id}/explanation`)).status).toBe(404);
+    expect((await request(app).post('/api/v1/reports/00000000-0000-4000-8000-000000000000/explain')).status).toBe(404);
+  });
+
+  it('returns 400 for an invalid id', async () => {
+    expect((await request(app).post('/api/v1/reports/abc/explain')).status).toBe(400);
   });
 });
 

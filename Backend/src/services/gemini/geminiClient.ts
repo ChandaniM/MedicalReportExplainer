@@ -35,6 +35,17 @@ export interface GenerateJsonInput {
   schema: object;
 }
 
+/** Input for one structured-output request with text only (no file). */
+export interface GenerateJsonFromTextInput {
+  prompt: string;
+  /** The data the prompt works on, e.g. a JSON string. */
+  input: string;
+  schema: object;
+}
+
+/** One part of a Gemini message: text or an inline file. */
+type ContentPart = { text: string } | { inlineData: { mimeType: string; data: string } };
+
 /** Parsed JSON answer plus token usage. */
 export interface GenerateJsonResult<T> {
   data: T;
@@ -87,26 +98,45 @@ async function postGenerateContent(body: object): Promise<{ status: number; json
 
 /**
  * Sends a file and a prompt to Gemini and returns its answer as typed JSON.
- * Token savers: fixed JSON schema (no prose), temperature 0, minimal thinking, and
- * output cap from config. Retries server errors (500/503) with backoff; never retries
- * 4xx such as 429, since those would fail again and use quota.
  * @param input - File bytes, its MIME type, the prompt, and the response schema
  * @returns Parsed JSON, the model used, and token usage
  * @throws {GeminiError} On API errors, timeouts, truncated answers, or invalid JSON
  */
 export async function generateJsonFromFile<T>(input: GenerateJsonInput): Promise<GenerateJsonResult<T>> {
+  return generateJson<T>(
+    [{ inlineData: { mimeType: input.mimeType, data: input.file.toString('base64') } }, { text: input.prompt }],
+    input.schema,
+  );
+}
+
+/**
+ * Sends a prompt and some text input (no file) to Gemini and returns its answer as typed JSON.
+ * @param input - The prompt, the input text, and the response schema
+ * @returns Parsed JSON, the model used, and token usage
+ * @throws {GeminiError} On API errors, timeouts, truncated answers, or invalid JSON
+ */
+export async function generateJsonFromText<T>(input: GenerateJsonFromTextInput): Promise<GenerateJsonResult<T>> {
+  return generateJson<T>([{ text: input.prompt }, { text: input.input }], input.schema);
+}
+
+/**
+ * Sends one structured-output request to Gemini and returns its answer as typed JSON.
+ * Token savers: fixed JSON schema (no prose), temperature 0, minimal thinking, and
+ * output cap from config. Retries server errors (500/503) with backoff; never retries
+ * 4xx such as 429, since those would fail again and use quota.
+ * @param parts - Message parts (text and/or inline file)
+ * @param schema - Response schema Gemini must follow
+ * @returns Parsed JSON, the model used, and token usage
+ * @throws {GeminiError} On API errors, timeouts, truncated answers, or invalid JSON
+ */
+async function generateJson<T>(parts: ContentPart[], schema: object): Promise<GenerateJsonResult<T>> {
   const body = {
-    contents: [
-      {
-        role: 'user',
-        parts: [{ inlineData: { mimeType: input.mimeType, data: input.file.toString('base64') } }, { text: input.prompt }],
-      },
-    ],
+    contents: [{ role: 'user', parts }],
     generationConfig: {
       temperature: 0,
       maxOutputTokens: config.gemini.maxOutputTokens,
       responseMimeType: 'application/json',
-      responseSchema: input.schema,
+      responseSchema: schema,
       thinkingConfig: { thinkingLevel: config.gemini.thinkingLevel },
     },
   };

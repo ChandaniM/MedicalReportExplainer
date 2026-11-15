@@ -41,6 +41,8 @@ export interface ExtractedReport extends UploadedReport {
   model: string;
   usage: TokenUsage;
   data: ReportData;
+  /** Set when the user saved their edits. */
+  editedAt?: string;
 }
 
 /** What GET /reports/:id returns: the extracted JSON once ready, otherwise where it stands. */

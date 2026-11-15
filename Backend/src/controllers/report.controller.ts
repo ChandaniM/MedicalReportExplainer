@@ -1,8 +1,8 @@
 import type { Request, Response } from 'express';
 import { ERROR_CODES, HTTP_STATUS } from '../constants/index.js';
-import { getReportResult, saveReport } from '../services/report.service.js';
+import { getReportResult, saveReport, saveReportData } from '../services/report.service.js';
 import { AppError } from '../utils/AppError.js';
-import { reportIdParamsSchema } from '../validators/report.validator.js';
+import { parseReportId, reportDataSchema } from '../validators/report.validator.js';
 
 /**
  * POST /api/v1/reports/upload - receives one report file and returns its stored metadata.
@@ -22,10 +22,22 @@ export async function uploadReport(req: Request, res: Response): Promise<void> {
  * @throws {AppError} 400 if the id is not a valid report id, 404 if the report does not exist
  */
 export async function getReport(req: Request, res: Response): Promise<void> {
-  const params = reportIdParamsSchema.safeParse(req.params);
-  if (!params.success) {
-    throw new AppError(HTTP_STATUS.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR, 'Invalid report id');
+  const result = await getReportResult(parseReportId(req.params));
+  res.status(HTTP_STATUS.OK).json({ success: true, data: result });
+}
+
+/**
+ * PUT /api/v1/reports/:id - saves the user's edits to the extracted report data.
+ * @param req - Request with the report id in `params` and the edited ReportData as the JSON body
+ * @param res - Responds 200 with `{ success: true, data: { id, status: "done", report } }`
+ * @throws {AppError} 400 for an invalid id or body, 404 if the report does not exist, 409 if it is not read yet
+ */
+export async function updateReport(req: Request, res: Response): Promise<void> {
+  const id = parseReportId(req.params);
+  const body = reportDataSchema.safeParse(req.body);
+  if (!body.success) {
+    throw new AppError(HTTP_STATUS.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR, body.error.issues[0]?.message ?? 'Invalid report data');
   }
-  const result = await getReportResult(params.data.id);
+  const result = await saveReportData(id, body.data);
   res.status(HTTP_STATUS.OK).json({ success: true, data: result });
 }

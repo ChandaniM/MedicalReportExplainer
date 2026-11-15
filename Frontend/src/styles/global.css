@@ -12,6 +12,9 @@
   --color-success-bg: #edf5ee;
   --color-unknown-bg: #f1ede6;
   --color-chip-bg: #f4f1ec;
+  --color-notice-bg: #fdf7e8;
+  --color-notice-border: #eedfb5;
+  --color-notice-icon: #8a6a12;
   --color-icon-bg: #f1ede6;
   --color-button: #24221f;
   --color-button-hover: #3a3733;
@@ -248,15 +251,35 @@ button:focus-visible { outline: 2px solid var(--color-text); outline-offset: 3px
 .others__value { color: var(--color-muted); }
 .others__note { margin: 4px 0 0; font-size: 0.92rem; line-height: 1.5; color: var(--color-muted); }
 
-.disclaimer {
-  margin: 8px 0 0;
-  padding: 14px 16px;
-  border: 1px dashed var(--color-border);
+.notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 12px 16px;
+  background: var(--color-notice-bg);
+  border: 1px solid var(--color-notice-border);
   border-radius: var(--radius-input);
-  font-size: 0.9rem;
+  font-size: 0.95rem;
   line-height: 1.5;
-  color: var(--color-muted);
 }
+.notice__icon { flex-shrink: 0; margin-top: 1px; color: var(--color-notice-icon); }
+
+/* Ask about your report */
+.ask { display: grid; gap: 14px; }
+.ask .card__heading { margin: 0; }
+.ask__intro { margin: 0; color: var(--color-muted); line-height: 1.5; }
+.ask__form { display: flex; gap: 10px; align-items: flex-end; }
+.ask__input { flex: 1; min-height: 52px; }
+.ask__send { width: auto; min-width: 96px; padding: 0 20px; }
+.ask__note { margin: 0; font-size: 0.85rem; color: var(--color-muted); }
+
+.chat { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.chat__message { max-width: 85%; padding: 10px 14px; border-radius: 14px; }
+.chat__message--user { justify-self: end; background: var(--color-text); color: var(--color-button-text); border-bottom-right-radius: 4px; }
+.chat__message--assistant { justify-self: start; background: var(--color-chip-bg); border-bottom-left-radius: 4px; }
+.chat__author { display: block; margin-bottom: 2px; font-size: 0.75rem; font-weight: 600; opacity: 0.75; }
+.chat__text { margin: 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Small screens: each test row becomes a stacked card. */
 @media (max-width: 640px) {
@@ -275,6 +298,9 @@ button:focus-visible { outline: 2px solid var(--color-text); outline-offset: 3px
   .tests .tests__cell--name { grid-column: 1 / -1; }
   .tests__section th { display: block; }
   .review__action { width: 100%; }
+  .ask__form { flex-direction: column; align-items: stretch; }
+  .ask__send { width: 100%; }
+  .chat__message { max-width: 100%; }
 }
 
 @media (max-width: 480px) {

@@ -25,3 +25,28 @@ export function mockFetch(...responses: { status: number; body: unknown }[]) {
   vi.stubGlobal('fetch', fn);
   return fn;
 }
+
+/** A fake response: HTTP status and JSON body. */
+type FakeResponse = { status: number; body: unknown };
+
+/**
+ * Stubs fetch by route: each key is "METHOD /path-suffix" and maps to responses given in
+ * order (the last one repeats). Unknown routes fail the test loudly.
+ * @param routes - Responses per route, e.g. { 'GET /explanation': [...] }
+ * @returns The fetch mock
+ */
+export function mockRoutes(routes: Record<string, FakeResponse[]>) {
+  const fn = vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    const key = Object.keys(routes).find((route) => {
+      const [routeMethod, suffix] = route.split(' ');
+      return routeMethod === method && url.endsWith(suffix!);
+    });
+    if (!key) throw new Error(`No mock for ${method} ${url}`);
+    const queue = routes[key]!;
+    const next = queue.length > 1 ? queue.shift()! : queue[0]!;
+    return new Response(JSON.stringify(next.body), { status: next.status });
+  });
+  vi.stubGlobal('fetch', fn);
+  return fn;
+}

@@ -4,6 +4,7 @@ export const API_ENDPOINTS = Object.freeze({
   REPORT: (id: string) => `/reports/${encodeURIComponent(id)}`,
   EXPLAIN: (id: string) => `/reports/${encodeURIComponent(id)}/explain`,
   EXPLANATION: (id: string) => `/reports/${encodeURIComponent(id)}/explanation`,
+  QUESTIONS: (id: string) => `/reports/${encodeURIComponent(id)}/questions`,
 });
 
 /** Where a report is in the extraction process. Mirrors the backend REPORT_STATUS. */
@@ -16,6 +17,13 @@ export const REPORT_STATUS = Object.freeze({
 /** TanStack Query cache keys. */
 export const REPORT_QUERY_KEY = 'report';
 export const EXPLANATION_QUERY_KEY = 'explanation';
+export const CHAT_QUERY_KEY = 'chat';
+
+/** Who wrote a chat message. Mirrors the backend CHAT_ROLE. */
+export const CHAT_ROLE = Object.freeze({ USER: 'user', ASSISTANT: 'assistant' } as const);
+
+/** Longest question the backend accepts. Mirrors the backend CHAT_LIMITS.QUESTION_MAX. */
+export const QUESTION_MAX_LENGTH = 500;
 
 /** Whether a test result is in range. Mirrors the backend TEST_STATUS. */
 export const TEST_STATUS = Object.freeze({

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ERROR_CODES, HTTP_STATUS, REPORT_LIMITS } from '../constants/index.js';
+import { CHAT_LIMITS, ERROR_CODES, HTTP_STATUS, REPORT_LIMITS } from '../constants/index.js';
 import { AppError } from '../utils/AppError.js';
 
 /** Route params for GET /reports/:id. The id must be a UUID, so it can never form a path like "../x". */
@@ -45,4 +45,13 @@ export const reportDataSchema = z.object({
     )
     .max(REPORT_LIMITS.TESTS_MAX),
   notes: z.array(z.string().trim().min(1).max(REPORT_LIMITS.NOTE_MAX)).max(REPORT_LIMITS.NOTES_MAX),
+});
+
+/** Body of POST /reports/:id/questions. */
+export const questionSchema = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(1, 'Type a question')
+    .max(CHAT_LIMITS.QUESTION_MAX, `Questions can be up to ${CHAT_LIMITS.QUESTION_MAX} characters`),
 });

@@ -395,6 +395,80 @@ describe('explanation', () => {
   });
 });
 
+describe('questions about a report', () => {
+  const PERSONAL = { ...EXTRACTED, patient: { ...EXTRACTED.patient, name: 'Asha Rao', patientId: 'P-123' } };
+
+  /** Uploads a PDF, waits until it is read, and returns its id. */
+  const uploadAndRead = async () => {
+    mockGemini(geminiOk(PERSONAL));
+    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    await waitForLog(logSpy);
+    return id;
+  };
+  const ask = (id: string, question: unknown) => request(app).post(`/api/v1/reports/${id}/questions`).send({ question });
+
+  it('answers from the report data and saves the chat', async () => {
+    const id = await uploadAndRead();
+    const fetchMock = mockGemini(geminiOk({ answer: 'Your hemoglobin is 11.2 g/dL, a little below the range.' }));
+
+    const res = await ask(id, '  Is my hemoglobin ok?  ');
+    expect(res.status).toBe(200);
+    expect(res.body.data.question).toMatchObject({ role: 'user', text: 'Is my hemoglobin ok?' });
+    expect(res.body.data.answer).toMatchObject({ role: 'assistant', text: 'Your hemoglobin is 11.2 g/dL, a little below the range.' });
+
+    // Gemini gets the results with their code-decided status, never the name or patient id.
+    const sent = JSON.stringify(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).contents);
+    expect(sent).toContain('Hemoglobin');
+    expect(sent).toContain('\\"status\\":\\"low\\"');
+    expect(sent).not.toContain('Asha Rao');
+    expect(sent).not.toContain('P-123');
+
+    const history = await request(app).get(`/api/v1/reports/${id}/questions`);
+    expect(history.body.data.messages.map((m: { role: string }) => m.role)).toEqual(['user', 'assistant']);
+  });
+
+  it('sends earlier messages with the next question', async () => {
+    const id = await uploadAndRead();
+    const fetchMock = mockGemini(geminiOk({ answer: 'First answer.' }));
+    await ask(id, 'First question?');
+    await ask(id, 'Second question?');
+    const sent = JSON.stringify(JSON.parse((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string).contents);
+    expect(sent).toContain('First question?');
+    expect(sent).toContain('First answer.');
+  });
+
+  it('replies to a possible emergency with a fixed message and no AI call', async () => {
+    const id = await uploadAndRead();
+    const fetchMock = mockGemini(geminiOk({ answer: 'should not be used' }));
+    const res = await ask(id, 'I have chest pain, is it my report?');
+    expect(res.body.data.answer.text).toBe('Please contact a doctor or emergency services right away.');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('returns 502 and saves nothing when Gemini cannot answer', async () => {
+    const id = await uploadAndRead();
+    mockGemini({ status: 400, body: { error: { message: 'bad' } } });
+    const res = await ask(id, 'Is my hemoglobin ok?');
+    expect(res.status).toBe(502);
+    expect(res.body.error.code).toBe('AI_UNAVAILABLE');
+    expect((await request(app).get(`/api/v1/reports/${id}/questions`)).body.data.messages).toEqual([]);
+  });
+
+  it('returns 400 for an empty or too long question', async () => {
+    const id = await uploadAndRead();
+    expect((await ask(id, '   ')).status).toBe(400);
+    expect((await ask(id, 'a'.repeat(501))).status).toBe(400);
+    expect((await ask(id, 42)).status).toBe(400);
+  });
+
+  it('returns 404 for an unknown report and 409 for one not read yet', async () => {
+    expect((await ask('00000000-0000-4000-8000-000000000000', 'Hi?')).status).toBe(404);
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    expect((await ask(id, 'Hi?')).status).toBe(409);
+  });
+});
+
 describe('unknown routes', () => {
   it('returns 404 in the standard error shape', async () => {
     const res = await request(app).get('/nope');

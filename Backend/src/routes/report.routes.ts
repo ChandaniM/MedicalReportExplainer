@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { API_PATHS } from '../constants/index.js';
+import { createQuestion, listQuestions } from '../controllers/chat.controller.js';
 import { explainReport, getExplanation } from '../controllers/explanation.controller.js';
 import { getReport, updateReport, uploadReport } from '../controllers/report.controller.js';
 import { uploadReportFile } from '../middleware/upload.js';
@@ -13,3 +14,5 @@ reportRouter.get(API_PATHS.REPORT_BY_ID, getReport);
 reportRouter.put(API_PATHS.REPORT_BY_ID, updateReport);
 reportRouter.post(API_PATHS.EXPLAIN, explainReport);
 reportRouter.get(API_PATHS.EXPLANATION, getExplanation);
+reportRouter.get(API_PATHS.QUESTIONS, listQuestions);
+reportRouter.post(API_PATHS.QUESTIONS, createQuestion);

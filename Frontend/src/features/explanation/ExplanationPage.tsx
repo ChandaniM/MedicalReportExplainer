@@ -5,6 +5,7 @@ import { MESSAGES } from '../../constants/messages';
 import { useExplanationResult } from '../../hooks/useExplanationResult';
 import type { Diet, Explanation, TestStatus } from '../../types/explanation';
 import type { UploadedReport } from '../../types/report';
+import { AskQuestion } from './AskQuestion';
 import { DietToggle } from './DietToggle';
 import { OtherResults } from './OtherResults';
 import { TestExplanationCard } from './TestExplanationCard';
@@ -34,7 +35,7 @@ export function ExplanationPage({ report, onEdit }: ExplanationPageProps) {
     if (timedOut) return <StatusMessage error text={MESSAGES.ERROR_EXPLANATION_TIMEOUT} />;
     if (data?.status === REPORT_STATUS.FAILED) return <StatusMessage error text={MESSAGES.ERROR_EXPLANATION_FAILED} />;
     if (data?.status !== REPORT_STATUS.DONE) return <StatusMessage text={MESSAGES.EXPLAINING_WAIT} />;
-    return <ExplanationContent explanation={data.explanation} />;
+    return <ExplanationContent reportId={report.id} explanation={data.explanation} />;
   };
 
   return (
@@ -55,10 +56,11 @@ export function ExplanationPage({ report, onEdit }: ExplanationPageProps) {
 
 /**
  * The explanation itself, once it is ready.
+ * @param props.reportId - Report id, used for questions
  * @param props.explanation - The explanation from the backend
- * @returns Summary, attention cards, other results, questions, and the safety note
+ * @returns Safety note, summary, attention cards, other results, questions for the doctor, and the question box
  */
-function ExplanationContent({ explanation }: { explanation: Explanation }) {
+function ExplanationContent({ reportId, explanation }: { reportId: string; explanation: Explanation }) {
   const [diet, setDiet] = useState<Diet>(DIET.VEGETARIAN);
   const attention = explanation.tests.filter((test) => ATTENTION_STATUSES.includes(test.status));
   const others = explanation.tests.filter((test) => !ATTENTION_STATUSES.includes(test.status));
@@ -66,6 +68,14 @@ function ExplanationContent({ explanation }: { explanation: Explanation }) {
 
   return (
     <div className="review__cards">
+      <p className="notice" role="note">
+        <svg className="notice__icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20">
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <path d="M12 11v5M12 8h.01" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+        <span>{explanation.disclaimer}</span>
+      </p>
+
       <section className="card card--summary" aria-labelledby="summary-title">
         <h2 id="summary-title" className="card__heading">{MESSAGES.SUMMARY_TITLE}</h2>
         <p className="summary">{explanation.summary}</p>
@@ -97,7 +107,7 @@ function ExplanationContent({ explanation }: { explanation: Explanation }) {
         </section>
       )}
 
-      <p className="disclaimer">{explanation.disclaimer}</p>
+      <AskQuestion reportId={reportId} />
     </div>
   );
 }

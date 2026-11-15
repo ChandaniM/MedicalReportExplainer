@@ -1,0 +1,130 @@
+import {
+  AI_UNAVAILABLE_MESSAGE,
+  CHAT_LIMITS,
+  CHAT_ROLE,
+  EMERGENCY_PATTERN,
+  EMERGENCY_REPLY,
+  ERROR_CODES,
+  HTTP_STATUS,
+} from '../constants/index.js';
+import type { Chat, ChatMessage, GeminiAnswer } from '../types/chat.js';
+import type { Explanation } from '../types/explanation.js';
+import type { ExtractedReport } from '../types/report.js';
+import { AppError } from '../utils/AppError.js';
+import { GeminiError, generateJsonFromText } from './gemini/geminiClient.js';
+import { QUESTION_PROMPT, QUESTION_SCHEMA } from './gemini/questionPrompt.js';
+import { getExtractedReportOrThrow } from './report.service.js';
+import { getTestStatus, needsAttention } from './rules/testStatus.js';
+import { readReportDocument, REPORT_DOCUMENT, writeReportDocument } from './storage.service.js';
+
+/** Reports with a question being answered right now, so two answers never overwrite each other. */
+const answeringIds = new Set<string>();
+
+/**
+ * Reads the chat about a report.
+ * @param id - Report id (already validated as a UUID)
+ * @returns The messages so far (empty when no question was asked yet)
+ * @throws {AppError} 404 if the report does not exist, 409 if it has not been read yet
+ */
+export async function getChat(id: string): Promise<ChatMessage[]> {
+  await getExtractedReportOrThrow(id);
+  const chat = await readReportDocument<Chat>(id, REPORT_DOCUMENT.CHAT);
+  return chat?.messages ?? [];
+}
+
+/**
+ * Builds what Gemini gets with a question: only age, sex, the test results with their
+ * code-decided status, and the explanation already shown. Never the name or patient id.
+ * @param report - The saved report
+ * @param explanation - The explanation, if one was written
+ * @returns The report context
+ */
+function buildContext(report: ExtractedReport, explanation: Explanation | null) {
+  return {
+    report: {
+      age: report.data.patient.age,
+      sex: report.data.patient.sex,
+      tests: report.data.tests.map((test) => ({
+        name: test.name,
+        value: test.value,
+        unit: test.unit,
+        range: test.range,
+        status: getTestStatus(test),
+      })),
+    },
+    explanation: explanation && {
+      summary: explanation.summary,
+      // Only the advice for results that need attention, to keep tokens low.
+      attention: explanation.tests
+        .filter((test) => needsAttention(test.status))
+        .map(({ name, whatThisMeans, foodSuggestions, lifestyleTips }) => ({ name, whatThisMeans, foodSuggestions, lifestyleTips })),
+    },
+  };
+}
+
+/**
+ * Gets the answer to one question: a fixed emergency reply when the question may describe an
+ * emergency (checked by code, no AI call), otherwise Gemini's answer based on the report only.
+ * @param report - The saved report
+ * @param history - Earlier messages
+ * @param question - The new question
+ * @returns The answer text
+ * @throws {AppError} 502 when Gemini cannot answer
+ */
+async function answerQuestion(report: ExtractedReport, history: ChatMessage[], question: string): Promise<string> {
+  if (EMERGENCY_PATTERN.test(question)) return EMERGENCY_REPLY;
+
+  const explanation = await readReportDocument<Explanation>(report.id, REPORT_DOCUMENT.EXPLANATION);
+  const input = {
+    ...buildContext(report, explanation),
+    history: history.slice(-CHAT_LIMITS.HISTORY_SENT).map(({ role, text }) => ({ role, text })),
+    question,
+  };
+  try {
+    const result = await generateJsonFromText<GeminiAnswer>({ prompt: QUESTION_PROMPT, input: JSON.stringify(input), schema: QUESTION_SCHEMA });
+    console.log(JSON.stringify({ level: 'info', message: 'Question answered', reportId: report.id, ...result.usage }));
+    return result.data.answer;
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        message: 'Question could not be answered',
+        reportId: report.id,
+        geminiStatus: err instanceof GeminiError ? err.status : undefined,
+        cause: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    throw new AppError(HTTP_STATUS.BAD_GATEWAY, ERROR_CODES.AI_UNAVAILABLE, AI_UNAVAILABLE_MESSAGE);
+  }
+}
+
+/**
+ * Answers a question about a report and saves both to the report's chat.
+ * Waits for the answer (a few seconds), since the user is waiting for it.
+ * @param id - Report id (already validated as a UUID)
+ * @param question - The question (already validated)
+ * @returns The saved question and answer messages
+ * @throws {AppError} 404/409 when the report does not exist or is not read yet; 409 when another
+ *   question is being answered or the question limit is reached; 502 when Gemini cannot answer
+ */
+export async function askQuestion(id: string, question: string): Promise<{ question: ChatMessage; answer: ChatMessage }> {
+  const report = await getExtractedReportOrThrow(id);
+  if (answeringIds.has(id)) {
+    throw new AppError(HTTP_STATUS.CONFLICT, ERROR_CODES.QUESTION_IN_PROGRESS, 'Please wait for the current answer');
+  }
+
+  answeringIds.add(id);
+  try {
+    const messages = (await readReportDocument<Chat>(id, REPORT_DOCUMENT.CHAT))?.messages ?? [];
+    if (messages.length + 2 > CHAT_LIMITS.MESSAGES_MAX) {
+      throw new AppError(HTTP_STATUS.CONFLICT, ERROR_CODES.QUESTION_LIMIT, 'You have reached the question limit for this report');
+    }
+    const asked: ChatMessage = { role: CHAT_ROLE.USER, text: question, at: new Date().toISOString() };
+    const text = await answerQuestion(report, messages, question);
+    const answer: ChatMessage = { role: CHAT_ROLE.ASSISTANT, text, at: new Date().toISOString() };
+    await writeReportDocument(id, REPORT_DOCUMENT.CHAT, { reportId: id, messages: [...messages, asked, answer] } satisfies Chat);
+    return { question: asked, answer };
+  } finally {
+    answeringIds.delete(id);
+  }
+}

@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
-import { mockFetch, renderWithQuery } from '../../test/utils';
+import { mockRoutes, renderWithQuery } from '../../test/utils';
 import { ExplanationPage } from './ExplanationPage';
 
 const REPORT = { id: 'report-1', originalName: 'blood test.pdf', sizeBytes: 5, mimeType: 'application/pdf', uploadedAt: '' };
@@ -31,6 +31,15 @@ const result = (status: string) => ({
   body: { success: true, data: { id: REPORT.id, status, ...(status === 'done' ? { explanation: EXPLANATION } : {}) } },
 });
 
+const NO_MESSAGES = { status: 200, body: { success: true, data: { messages: [] } } };
+
+/**
+ * Stubs the explanation answers (in order) and an empty chat.
+ * @param explanation - Answers for GET /explanation
+ */
+const mockFetch = (...explanation: { status: number; body: unknown }[]) =>
+  mockRoutes({ 'GET /explanation': explanation, 'GET /questions': [NO_MESSAGES] });
+
 /** Renders the explanation page for REPORT. */
 const renderPage = (onEdit = vi.fn()) => renderWithQuery(<ExplanationPage report={REPORT} onEdit={onEdit} />);
 
@@ -56,7 +65,7 @@ describe('ExplanationPage', () => {
     expect(within(others).getByText('Normal')).toBeInTheDocument();
 
     expect(screen.getByText('Should I check my iron?')).toBeInTheDocument();
-    expect(screen.getByText('This is not a diagnosis.')).toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent('This is not a diagnosis.');
     expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('http://api.test/api/v1/reports/report-1/explanation');
   });
 
@@ -70,6 +79,59 @@ describe('ExplanationPage', () => {
     expect(screen.getByText('Eggs')).toBeInTheDocument();
     expect(screen.queryByText('Palak sabzi')).not.toBeInTheDocument();
     expect(screen.getByText('Tea after meals')).toBeInTheDocument();
+  });
+
+  it('answers a question about the report and shows the chat', async () => {
+    const answer = { question: { role: 'user', text: 'Is my hemoglobin ok?', at: '' }, answer: { role: 'assistant', text: 'It is a little low.', at: '' } };
+    const fetchMock = mockRoutes({
+      'GET /explanation': [result('done')],
+      'GET /questions': [NO_MESSAGES],
+      'POST /questions': [{ status: 200, body: { success: true, data: answer } }],
+    });
+    renderPage();
+    const box = await screen.findByLabelText('Your question');
+    await userEvent.type(box, 'Is my hemoglobin ok?');
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+
+    expect(await screen.findByText('It is a little low.')).toBeInTheDocument();
+    expect(screen.getByText('Is my hemoglobin ok?')).toBeInTheDocument();
+    expect(box).toHaveValue('');
+    const post = (fetchMock.mock.calls as unknown as [string, RequestInit][]).find(([, init]) => init?.method === 'POST')!;
+    expect(post[0]).toBe('http://api.test/api/v1/reports/report-1/questions');
+    expect(JSON.parse(post[1].body as string)).toEqual({ question: 'Is my hemoglobin ok?' });
+  });
+
+  it('shows earlier questions and answers', async () => {
+    mockRoutes({
+      'GET /explanation': [result('done')],
+      'GET /questions': [{ status: 200, body: { success: true, data: { messages: [
+        { role: 'user', text: 'What is WBC?', at: '' },
+        { role: 'assistant', text: 'Cells that fight infection.', at: '' },
+      ] } } }],
+    });
+    renderPage();
+    expect(await screen.findByText('What is WBC?')).toBeInTheDocument();
+  });
+
+  it('does not send an empty question', async () => {
+    const fetchMock = mockFetch(result('done'));
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Type a question');
+    expect((fetchMock.mock.calls as unknown as [string, RequestInit][]).some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('shows the error when the question cannot be answered, and keeps the question', async () => {
+    mockRoutes({
+      'GET /explanation': [result('done')],
+      'GET /questions': [NO_MESSAGES],
+      'POST /questions': [{ status: 502, body: { success: false, error: { code: 'AI_UNAVAILABLE', message: 'Could not get an answer right now. Please try again.' } } }],
+    });
+    renderPage();
+    const box = await screen.findByLabelText('Your question');
+    await userEvent.type(box, 'Is my hemoglobin ok?{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not get an answer right now');
+    expect(box).toHaveValue('Is my hemoglobin ok?');
   });
 
   it('shows an error when the explanation failed', async () => {

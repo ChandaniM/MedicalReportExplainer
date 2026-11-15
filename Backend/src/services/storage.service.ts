@@ -8,6 +8,7 @@ const JSON_INDENT = 2;
 export const REPORT_DOCUMENT = Object.freeze({
   EXTRACTED: '.json',
   EXPLANATION: '.explanation.json',
+  CHAT: '.chat.json',
 });
 
 type ReportDocument = (typeof REPORT_DOCUMENT)[keyof typeof REPORT_DOCUMENT];

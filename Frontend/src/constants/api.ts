@@ -1,7 +1,18 @@
 /** API endpoint paths, relative to `config.apiBaseUrl`. */
 export const API_ENDPOINTS = Object.freeze({
   UPLOAD_REPORTS: '/reports/upload',
+  REPORT: (id: string) => `/reports/${encodeURIComponent(id)}`,
 });
+
+/** Where a report is in the extraction process. Mirrors the backend REPORT_STATUS. */
+export const REPORT_STATUS = Object.freeze({
+  PROCESSING: 'processing',
+  DONE: 'done',
+  FAILED: 'failed',
+} as const);
+
+/** TanStack Query cache key for one report's result. */
+export const REPORT_QUERY_KEY = 'report';
 
 /** Multipart field name the backend expects for the report file. */
 export const UPLOAD_FIELD_NAME = 'file';

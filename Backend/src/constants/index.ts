@@ -6,7 +6,6 @@ export const HTTP_STATUS = Object.freeze({
   NOT_FOUND: 404,
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
-  UNPROCESSABLE_ENTITY: 422,
   INTERNAL_SERVER_ERROR: 500,
 });
 
@@ -16,7 +15,6 @@ export const ERROR_CODES = Object.freeze({
   NO_FILE: 'NO_FILE',
   INVALID_FILE_TYPE: 'INVALID_FILE_TYPE',
   FILE_TOO_LARGE: 'FILE_TOO_LARGE',
-  UNREADABLE_FILE: 'UNREADABLE_FILE',
   NOT_FOUND: 'NOT_FOUND',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
 });
@@ -27,7 +25,15 @@ export const API_PATHS = Object.freeze({
   HEALTH: '/health',
   REPORTS: '/reports',
   UPLOAD: '/upload',
+  REPORT_BY_ID: '/:id',
 });
+
+/** Where a report is in the extraction process. */
+export const REPORT_STATUS = Object.freeze({
+  PROCESSING: 'processing',
+  DONE: 'done',
+  FAILED: 'failed',
+} as const);
 
 /** Multipart field name the client must use for the report file. */
 export const UPLOAD_FIELD_NAME = 'file';

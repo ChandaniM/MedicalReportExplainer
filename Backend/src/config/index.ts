@@ -1,6 +1,14 @@
 import 'dotenv/config';
-import path from 'node:path';
 import { z } from 'zod';
+
+/**
+ * Treats an empty env value (e.g. `GEMINI_MODEL=`) as unset, so the default applies.
+ * @param schema - Schema for the value when it is set
+ * @returns Schema that maps "" to undefined before validating
+ */
+function emptyAsUndefined<T extends z.ZodType>(schema: T) {
+  return z.preprocess((value) => (value === '' ? undefined : value), schema);
+}
 
 /** Schema describing every environment variable the API needs. */
 const envSchema = z.object({
@@ -11,9 +19,14 @@ const envSchema = z.object({
   MAX_FILE_SIZE_MB: z.coerce.number().positive().default(10),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
-  PYTHON_BIN: z.string().min(1).default('../Procession_script/.venv/bin/python'),
-  PARSER_SCRIPT_PATH: z.string().min(1).default('../Procession_script/parse_report.py'),
-  PARSER_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
+  GEMINI_API_KEY: z.string().min(1, 'GEMINI_API_KEY is required (get one at https://aistudio.google.com/apikey)'),
+  GEMINI_MODEL: emptyAsUndefined(z.string().min(1).default('gemini-flash-lite-latest')),
+  GEMINI_API_BASE_URL: emptyAsUndefined(z.url().default('https://generativelanguage.googleapis.com/v1beta')),
+  GEMINI_TIMEOUT_MS: emptyAsUndefined(z.coerce.number().int().positive().default(90_000)),
+  GEMINI_MAX_OUTPUT_TOKENS: emptyAsUndefined(z.coerce.number().int().positive().default(8192)),
+  // "minimal" keeps thinking (and its tokens) near zero; extraction does not need reasoning.
+  GEMINI_THINKING_LEVEL: emptyAsUndefined(z.enum(['minimal', 'low', 'medium', 'high']).default('minimal')),
+  GEMINI_RETRY_DELAY_MS: emptyAsUndefined(z.coerce.number().int().positive().default(1000)),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -37,7 +50,13 @@ export const config = Object.freeze({
   maxFileSizeBytes: Math.floor(env.MAX_FILE_SIZE_MB * BYTES_PER_MB),
   rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
   rateLimitMax: env.RATE_LIMIT_MAX,
-  pythonBin: path.resolve(env.PYTHON_BIN),
-  parserScriptPath: path.resolve(env.PARSER_SCRIPT_PATH),
-  parserTimeoutMs: env.PARSER_TIMEOUT_MS,
+  gemini: Object.freeze({
+    apiKey: env.GEMINI_API_KEY,
+    model: env.GEMINI_MODEL,
+    baseUrl: env.GEMINI_API_BASE_URL,
+    timeoutMs: env.GEMINI_TIMEOUT_MS,
+    maxOutputTokens: env.GEMINI_MAX_OUTPUT_TOKENS,
+    thinkingLevel: env.GEMINI_THINKING_LEVEL,
+    retryDelayMs: env.GEMINI_RETRY_DELAY_MS,
+  }),
 });

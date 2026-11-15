@@ -101,6 +101,20 @@ button:focus-visible { outline: 2px solid var(--color-text); outline-offset: 3px
 .message { margin: 0; text-align: center; font-size: 0.95rem; color: var(--color-success); }
 .message--error { color: var(--color-error); }
 
+/* Extracted JSON */
+.result {
+  margin: 0;
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--space);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-button);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.result:focus-visible { outline: 2px solid var(--color-text); outline-offset: 3px; }
+
 @media (max-width: 480px) {
   .dropzone { padding: 40px 16px; }
 }

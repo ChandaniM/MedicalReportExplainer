@@ -3,6 +3,7 @@ import { config } from '../../config';
 import { ACCEPT_ATTRIBUTE } from '../../constants/api';
 import { MESSAGES } from '../../constants/messages';
 import { useUploadReport } from '../../hooks/useUploadReport';
+import { ReportResult } from './ReportResult';
 import { reportFileSchema } from './uploadSchema';
 
 const INPUT_ID = 'report-file';
@@ -11,7 +12,7 @@ const ERROR_ID = 'report-file-error';
 
 /**
  * A drop box for one lab report (click to choose or drag it in) and a Submit button
- * that sends the file to the backend.
+ * that sends the file to the backend, then shows the JSON extracted from it.
  * @returns The upload form
  */
 export function UploadForm() {
@@ -99,11 +100,7 @@ export function UploadForm() {
           {errorMessage}
         </p>
       )}
-      {upload.isSuccess && (
-        <p className="message" role="status">
-          {MESSAGES.SENT}
-        </p>
-      )}
+      {upload.data && <ReportResult reportId={upload.data.id} />}
 
       <button type="submit" disabled={upload.isPending}>
         {upload.isPending ? MESSAGES.SUBMITTING : MESSAGES.SUBMIT}

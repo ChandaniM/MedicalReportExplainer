@@ -12,6 +12,8 @@ export default defineConfig({
     env: {
       VITE_API_BASE_URL: 'http://api.test/api/v1',
       VITE_MAX_FILE_SIZE_MB: '1',
+      VITE_POLL_INTERVAL_MS: '10',
+      VITE_POLL_TIMEOUT_MS: '30',
     },
   },
 });

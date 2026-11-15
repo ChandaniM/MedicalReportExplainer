@@ -4,6 +4,12 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
-    env: { NODE_ENV: 'test', UPLOAD_DIR: 'tmp-test-uploads' },
+    env: {
+      NODE_ENV: 'test',
+      UPLOAD_DIR: 'tmp-test-uploads',
+      GEMINI_API_KEY: 'test-key',
+      GEMINI_MODEL: 'test-model',
+      GEMINI_RETRY_DELAY_MS: '1',
+    },
   },
 });

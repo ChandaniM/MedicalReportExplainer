@@ -34,6 +34,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
         requestId: req.id,
         code,
         message,
+        cause: err instanceof Error && err.cause instanceof Error ? err.cause.message : undefined,
         stack: config.isProduction || !(err instanceof Error) ? undefined : err.stack,
       }),
     );

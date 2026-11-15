@@ -16,6 +16,8 @@ export const config = Object.freeze({
   apiBaseUrl: import.meta.env.VITE_API_BASE_URL,
   requestTimeoutMs: toPositiveNumber(import.meta.env.VITE_REQUEST_TIMEOUT_MS, 60_000),
   maxFileSizeMb: toPositiveNumber(import.meta.env.VITE_MAX_FILE_SIZE_MB, 10),
+  pollIntervalMs: toPositiveNumber(import.meta.env.VITE_POLL_INTERVAL_MS, 1_500),
+  pollTimeoutMs: toPositiveNumber(import.meta.env.VITE_POLL_TIMEOUT_MS, 120_000),
   maxFileSizeBytes: toPositiveNumber(import.meta.env.VITE_MAX_FILE_SIZE_MB, 10) * BYTES_PER_MB,
 });
 

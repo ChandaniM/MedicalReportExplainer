@@ -6,7 +6,7 @@ import { UploadForm } from './UploadForm';
 
 /** Renders the form inside a fresh query client. */
 function renderForm() {
-  const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  const client = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <UploadForm />
@@ -14,12 +14,24 @@ function renderForm() {
   );
 }
 
-/** Stubs fetch with a JSON response. */
-function mockFetch(status: number, body: unknown) {
-  const fn = vi.fn(async () => new Response(JSON.stringify(body), { status }));
+/** Stubs fetch with JSON responses, in order; the last one repeats. */
+function mockFetch(...responses: { status: number; body: unknown }[]) {
+  const fn = vi.fn(async () => {
+    const next = responses.length > 1 ? responses.shift()! : responses[0]!;
+    return new Response(JSON.stringify(next.body), { status: next.status });
+  });
   vi.stubGlobal('fetch', fn);
   return fn;
 }
+
+const ID = 'report-1';
+const uploaded = { status: 201, body: { success: true, data: { id: ID, originalName: 'report.pdf', sizeBytes: 5, mimeType: 'application/pdf', uploadedAt: '' } } };
+/** GET /reports/:id answer with the given status (and extracted data when done). */
+const result = (status: string, data?: unknown) => ({
+  status: 200,
+  body: { success: true, data: { id: ID, status, ...(data ? { report: { id: ID, data } } : {}) } },
+});
+const EXTRACTED = { patient: { name: null }, tests: [{ name: 'Hemoglobin', value: '11.2' }], notes: [] };
 
 const pdf = new File(['%PDF-'], 'report.pdf', { type: 'application/pdf' });
 const input = () => screen.getByLabelText(/choose your lab report/i);
@@ -29,7 +41,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('UploadForm', () => {
   it('asks for a file when none is chosen', async () => {
-    const fetchMock = mockFetch(201, {});
+    const fetchMock = mockFetch(uploaded);
     renderForm();
     await userEvent.click(submit());
     expect(await screen.findByRole('alert')).toHaveTextContent(/choose a file/i);
@@ -43,20 +55,40 @@ describe('UploadForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/only pdf, jpg, or png/i);
   });
 
-  it('sends the PDF to the backend on submit', async () => {
-    const fetchMock = mockFetch(201, { success: true, data: { id: 'x', originalName: 'report.pdf', sizeBytes: 5, mimeType: 'application/pdf', uploadedAt: '' } });
+  it('sends the PDF, waits while it is processing, then shows the extracted JSON', async () => {
+    const fetchMock = mockFetch(uploaded, result('processing'), result('done', EXTRACTED));
     renderForm();
     await userEvent.upload(input(), pdf);
     await userEvent.click(submit());
 
-    expect(await screen.findByRole('status')).toHaveTextContent(/file sent/i);
+    expect(await screen.findByRole('status')).toHaveTextContent(/reading your report/i);
+    expect(await screen.findByLabelText(/extracted data/i)).toHaveTextContent('"Hemoglobin"');
+
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('http://api.test/api/v1/reports/upload');
     expect((init.body as FormData).get('file')).toBeInstanceOf(File);
+    expect((fetchMock.mock.calls[1] as unknown as [string])[0]).toBe(`http://api.test/api/v1/reports/${ID}`);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows an error when extraction failed', async () => {
+    mockFetch(uploaded, result('failed'));
+    renderForm();
+    await userEvent.upload(input(), pdf);
+    await userEvent.click(submit());
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not read this report/i);
+  });
+
+  it('stops waiting after the time limit', async () => {
+    mockFetch(uploaded, result('processing'));
+    renderForm();
+    await userEvent.upload(input(), pdf);
+    await userEvent.click(submit());
+    expect(await screen.findByRole('alert')).toHaveTextContent(/taking too long/i);
   });
 
   it('shows the backend error', async () => {
-    mockFetch(415, { success: false, error: { code: 'INVALID_FILE_TYPE', message: 'Not a valid PDF' } });
+    mockFetch({ status: 415, body: { success: false, error: { code: 'INVALID_FILE_TYPE', message: 'Not a valid PDF' } } });
     renderForm();
     await userEvent.upload(input(), pdf);
     await userEvent.click(submit());

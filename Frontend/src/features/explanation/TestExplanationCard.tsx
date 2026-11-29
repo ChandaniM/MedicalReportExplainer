@@ -1,3 +1,4 @@
+import { SourceList } from '../../components/SourceList';
 import { MESSAGES } from '../../constants/messages';
 import type { Diet, ExplainedTest } from '../../types/explanation';
 import { StatusBadge } from './StatusBadge';
@@ -32,6 +33,8 @@ function TitledList({ title, items, chips = false }: { title: string; items: str
  */
 export function TestExplanationCard({ test, diet }: { test: ExplainedTest; diet: Diet }) {
   const unit = test.unit ? ` ${test.unit}` : '';
+  // Food and habits come from general knowledge, not the trusted source, so they are labelled.
+  const hasGeneralAdvice = test.foodSuggestions[diet].length + test.foodSuggestions.limit.length + test.lifestyleTips.length > 0;
   // Some reports print the unit inside the range already ("4 - 10 thou/uL").
   const rangeText = test.range && test.unit && !test.range.includes(test.unit) ? `${test.range}${unit}` : test.range;
   return (
@@ -53,6 +56,8 @@ export function TestExplanationCard({ test, diet }: { test: ExplainedTest; diet:
         )}
       </dl>
 
+      {!test.hasTrustedSource && <p className="no-source">{MESSAGES.NO_TRUSTED_SOURCE}</p>}
+
       {test.whatItMeasures && (
         <div className="explained__block">
           <h4 className="explained__subtitle">{MESSAGES.WHAT_IT_MEASURES}</h4>
@@ -66,9 +71,16 @@ export function TestExplanationCard({ test, diet }: { test: ExplainedTest; diet:
         </div>
       )}
       <TitledList title={MESSAGES.COMMON_REASONS} items={test.commonReasons} />
-      <TitledList title={MESSAGES.FOODS_THAT_HELP} items={test.foodSuggestions[diet]} chips />
-      <TitledList title={MESSAGES.FOODS_TO_LIMIT} items={test.foodSuggestions.limit} chips />
-      <TitledList title={MESSAGES.HABITS} items={test.lifestyleTips} />
+      <SourceList sources={test.sources} />
+
+      {hasGeneralAdvice && (
+        <div className="general">
+          <p className="general__label">{MESSAGES.GENERAL_SUGGESTIONS}</p>
+          <TitledList title={MESSAGES.FOODS_THAT_HELP} items={test.foodSuggestions[diet]} chips />
+          <TitledList title={MESSAGES.FOODS_TO_LIMIT} items={test.foodSuggestions.limit} chips />
+          <TitledList title={MESSAGES.HABITS} items={test.lifestyleTips} />
+        </div>
+      )}
     </article>
   );
 }

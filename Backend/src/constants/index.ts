@@ -58,6 +58,22 @@ export const TEST_STATUS = Object.freeze({
 export const EXPLANATION_DISCLAIMER =
   'This explains your report in simple words. It is not a diagnosis or medical advice. Talk to your doctor before making changes.';
 
+/**
+ * Texts used when the no-diagnosis check (services/rules/diagnosisGuard.ts) removed everything
+ * the AI wrote: the app never says a patient has, or does not have, a disease or condition.
+ */
+export const NO_DIAGNOSIS_TEXT = Object.freeze({
+  /** whatThisMeans for a result inside its range. */
+  NORMAL: 'Your result is within the normal range printed on your report. Only your doctor can say what it means for your health.',
+  /** whatThisMeans for a result outside its range. */
+  OUT_OF_RANGE: 'Your result is outside the normal range printed on your report. Please ask your doctor what it means for you.',
+  /** whatThisMeans when the status is unknown. */
+  UNKNOWN: 'Please ask your doctor what this result means for you.',
+  SUMMARY: 'Please go through these results with your doctor. Only your doctor can say what they mean for your health.',
+  CHAT_REPLY:
+    "I can't tell you whether you have or don't have any disease or condition. Only your doctor can say that, after looking at your full health. I can explain what each result on your report means.",
+});
+
 /** Summary used when a report has no tests, so Gemini is not called. */
 export const NO_TESTS_SUMMARY = 'No test results were found in this report, so there is nothing to explain.';
 

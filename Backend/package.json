@@ -8,9 +8,17 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "kb:init": "tsx src/scripts/kbInit.ts",
+    "kb:collect": "tsx src/scripts/kbCollect.ts",
+    "kb:ingest": "tsx src/scripts/kbIngest.ts",
+    "kb:search": "tsx src/scripts/kbSearch.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1179.0",
+    "@aws-sdk/client-sqs": "^3.1179.0",
+    "@qdrant/js-client-rest": "^1.20.0",
+    "cheerio": "^1.2.0",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
@@ -29,5 +37,8 @@
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "undici": "7.30.2"
   }
 }

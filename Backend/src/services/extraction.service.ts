@@ -1,19 +1,18 @@
-import { readFile } from 'node:fs/promises';
 import type { ExtractedReport, ReportData, UploadedReport } from '../types/report.js';
 import { EXTRACTION_PROMPT, EXTRACTION_SCHEMA } from './gemini/extractionPrompt.js';
 import { generateJsonFromFile } from './gemini/geminiClient.js';
-import { readReportDocument, REPORT_DOCUMENT, writeReportDocument } from './storage.service.js';
+import { readReportDocument, readReportFile, REPORT_DOCUMENT, writeReportDocument } from './storage.service.js';
 
 /**
- * Reads a stored report from its location, sends it with the extraction prompt to Gemini,
- * and stores the result as the report's extracted JSON.
- * @param filePath - Where the report file is stored
+ * Reads a stored report's bytes from storage, sends them with the extraction prompt to Gemini
+ * (Gemini cannot open a LocalStack URL), and stores the result as the report's extracted JSON.
+ * @param fileKey - Storage key of the report file
  * @param report - Metadata of the stored report, copied into the JSON
  * @returns Where the JSON was written, and its contents
  * @throws {GeminiError} When Gemini fails or returns an unusable answer
  */
-export async function extractReportFile(filePath: string, report: UploadedReport): Promise<{ jsonPath: string; extracted: ExtractedReport }> {
-  const file = await readFile(filePath);
+export async function extractReportFile(fileKey: string, report: UploadedReport): Promise<{ jsonPath: string; extracted: ExtractedReport }> {
+  const file = await readReportFile(fileKey);
   const result = await generateJsonFromFile<ReportData>({
     file,
     mimeType: report.mimeType,

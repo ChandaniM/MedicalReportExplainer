@@ -3,17 +3,22 @@ import {
   CHAT_LIMITS,
   CHAT_ROLE,
   EMERGENCY_PATTERN,
+  NO_DIAGNOSIS_TEXT,
   EMERGENCY_REPLY,
   ERROR_CODES,
   HTTP_STATUS,
 } from '../constants/index.js';
 import type { Chat, ChatMessage, GeminiAnswer } from '../types/chat.js';
-import type { Explanation } from '../types/explanation.js';
+import type { Explanation, ExplanationSource } from '../types/explanation.js';
 import type { ExtractedReport } from '../types/report.js';
 import { AppError } from '../utils/AppError.js';
 import { GeminiError, generateJsonFromText } from './gemini/geminiClient.js';
 import { QUESTION_PROMPT, QUESTION_SCHEMA } from './gemini/questionPrompt.js';
+import type { FoundPassage } from './rag/knowledgeStore.js';
+import { toSources } from './rag/sources.js';
+import { findSourcesForQuestion } from './rag/sourceMatcher.js';
 import { getExtractedReportOrThrow } from './report.service.js';
+import { removeDiagnosisClaims } from './rules/diagnosisGuard.js';
 import { getTestStatus, needsAttention } from './rules/testStatus.js';
 import { readReportDocument, REPORT_DOCUMENT, writeReportDocument } from './storage.service.js';
 
@@ -64,26 +69,46 @@ function buildContext(report: ExtractedReport, explanation: Explanation | null) 
 
 /**
  * Gets the answer to one question: a fixed emergency reply when the question may describe an
- * emergency (checked by code, no AI call), otherwise Gemini's answer based on the report only.
+ * emergency (checked by code, no AI call), otherwise Gemini's answer from the report values and
+ * the trusted passages found for the question (only among the pages matched to this report).
  * @param report - The saved report
  * @param history - Earlier messages
  * @param question - The new question
- * @returns The answer text
- * @throws {AppError} 502 when Gemini cannot answer
+ * @returns The answer text and the sources it is based on
+ * @throws {AppError} 502 when the knowledge library or Gemini cannot answer
  */
-async function answerQuestion(report: ExtractedReport, history: ChatMessage[], question: string): Promise<string> {
-  if (EMERGENCY_PATTERN.test(question)) return EMERGENCY_REPLY;
+async function answerQuestion(
+  report: ExtractedReport,
+  history: ChatMessage[],
+  question: string,
+): Promise<{ text: string; sources: ExplanationSource[] }> {
+  if (EMERGENCY_PATTERN.test(question)) return { text: EMERGENCY_REPLY, sources: [] };
 
-  const explanation = await readReportDocument<Explanation>(report.id, REPORT_DOCUMENT.EXPLANATION);
-  const input = {
-    ...buildContext(report, explanation),
-    history: history.slice(-CHAT_LIMITS.HISTORY_SENT).map(({ role, text }) => ({ role, text })),
-    question,
-  };
   try {
+    const explanation = await readReportDocument<Explanation>(report.id, REPORT_DOCUMENT.EXPLANATION);
+    const reportPages = [...new Set((explanation?.tests ?? []).map((test) => test.sourceTestId).filter((id): id is string => Boolean(id)))];
+    const passages = await findSourcesForQuestion(question, reportPages);
+    const passageById = new Map(passages.map((passage, index) => [`s${index + 1}`, passage]));
+
+    const input = {
+      ...buildContext(report, explanation),
+      sources: [...passageById].map(([id, passage]) => ({ id, from: `${passage.title} - ${passage.section}`, text: passage.text })),
+      history: history.slice(-CHAT_LIMITS.HISTORY_SENT).map(({ role, text }) => ({ role, text })),
+      question,
+    };
     const result = await generateJsonFromText<GeminiAnswer>({ prompt: QUESTION_PROMPT, input: JSON.stringify(input), schema: QUESTION_SCHEMA });
-    console.log(JSON.stringify({ level: 'info', message: 'Question answered', reportId: report.id, ...result.usage }));
-    return result.data.answer;
+    // Only passages we actually gave count as sources.
+    const cited = (result.data.usedSources ?? []).map((id) => passageById.get(id)).filter((passage): passage is FoundPassage => Boolean(passage));
+    console.log(
+      JSON.stringify({ level: 'info', message: 'Question answered', reportId: report.id, passagesFound: passages.length, passagesCited: cited.length, ...result.usage }),
+    );
+    // No-diagnosis rule: never tell the patient they have, or do not have, a condition.
+    const guarded = removeDiagnosisClaims(result.data.answer);
+    if (guarded.removed > 0) {
+      console.log(JSON.stringify({ level: 'warn', message: 'Diagnosis claim removed from answer', reportId: report.id, removed: guarded.removed }));
+    }
+    if (!guarded.text) return { text: NO_DIAGNOSIS_TEXT.CHAT_REPLY, sources: [] };
+    return { text: guarded.text, sources: toSources(cited) };
   } catch (err) {
     console.error(
       JSON.stringify({
@@ -120,8 +145,8 @@ export async function askQuestion(id: string, question: string): Promise<{ quest
       throw new AppError(HTTP_STATUS.CONFLICT, ERROR_CODES.QUESTION_LIMIT, 'You have reached the question limit for this report');
     }
     const asked: ChatMessage = { role: CHAT_ROLE.USER, text: question, at: new Date().toISOString() };
-    const text = await answerQuestion(report, messages, question);
-    const answer: ChatMessage = { role: CHAT_ROLE.ASSISTANT, text, at: new Date().toISOString() };
+    const { text, sources } = await answerQuestion(report, messages, question);
+    const answer: ChatMessage = { role: CHAT_ROLE.ASSISTANT, text, at: new Date().toISOString(), ...(sources.length ? { sources } : {}) };
     await writeReportDocument(id, REPORT_DOCUMENT.CHAT, { reportId: id, messages: [...messages, asked, answer] } satisfies Chat);
     return { question: asked, answer };
   } finally {

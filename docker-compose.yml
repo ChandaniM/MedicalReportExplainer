@@ -1,0 +1,54 @@
+# Local services for development: LocalStack (S3 for reports), Qdrant (vector database) and Ollama (free local embeddings).
+# Usage (from the project root): docker compose up -d
+services:
+  # Pretend AWS on this machine, S3 only. Stores uploaded reports and their JSON (bucket created by init-s3.sh).
+  # Pinned: newer LocalStack images need a LocalStack account token (set LOCALSTACK_AUTH_TOKEN if this one asks for it).
+  localstack:
+    image: localstack/localstack:4.12
+    ports:
+      # Only reachable from this machine.
+      - "127.0.0.1:4566:4566"
+    environment:
+      SERVICES: s3
+      PERSISTENCE: "1"
+      S3_BUCKET: medical-reports
+      LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:-}
+    volumes:
+      - localstack-data:/var/lib/localstack
+      - ./docker/localstack/init-s3.sh:/etc/localstack/init/ready.d/init-s3.sh:ro
+
+  # Vector database for the RAG knowledge library (MedlinePlus passages and their embeddings).
+  # Data is saved in the qdrant-data volume, so it survives restarts.
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    ports:
+      # Only reachable from this machine.
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      # The image has no curl; open a TCP connection to the API port instead.
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Runs the free embedding model (nomic-embed-text) on this machine: no API key, no daily limit,
+  # and the knowledge text never leaves the computer. Downloaded models are kept in ollama-data.
+  ollama:
+    image: ollama/ollama:0.40.13
+    ports:
+      # Only reachable from this machine.
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  localstack-data:
+  qdrant-data:
+  ollama-data:

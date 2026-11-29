@@ -6,6 +6,7 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     env: {
       NODE_ENV: 'test',
+      STORAGE_DRIVER: 'local',
       UPLOAD_DIR: 'tmp-test-uploads',
       GEMINI_API_KEY: 'test-key',
       GEMINI_MODEL: 'test-model',

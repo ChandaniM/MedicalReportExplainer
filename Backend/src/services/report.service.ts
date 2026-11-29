@@ -1,16 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { access, mkdir, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import { config } from '../config/index.js';
 import { ACCEPTED_FILE_TYPES, ERROR_CODES, HTTP_STATUS, INVALID_FILE_TYPE_MESSAGE, REPORT_STATUS } from '../constants/index.js';
 import type { ExtractedReport, ReportData, ReportResult, UploadedReport } from '../types/report.js';
 import { AppError } from '../utils/AppError.js';
 import { extractReportFile, readExtractedReport, writeExtractedReport } from './extraction.service.js';
 import { GeminiError } from './gemini/geminiClient.js';
+import { reportFileExists, saveReportFile } from './storage.service.js';
 
 /**
- * Ids of reports whose extraction failed. Kept in memory for now (lost on restart);
- * it moves to the job store when the JSON moves to S3.
+ * Ids of reports whose extraction failed. Kept in memory for now (lost on restart).
  */
 const failedReportIds = new Set<string>();
 
@@ -18,12 +15,12 @@ const failedReportIds = new Set<string>();
  * Runs Gemini extraction in the background and logs whether the JSON was created.
  * Never throws: the upload has already been answered, so failures only go to the log.
  * Report contents (patient details, results) are never logged, only counts and paths.
- * @param filePath - Where the report file is stored
+ * @param fileKey - Storage key of the report file
  * @param report - Metadata of the stored report
  */
-async function extractInBackground(filePath: string, report: UploadedReport): Promise<void> {
+async function extractInBackground(fileKey: string, report: UploadedReport): Promise<void> {
   try {
-    const { jsonPath, extracted } = await extractReportFile(filePath, report);
+    const { jsonPath, extracted } = await extractReportFile(fileKey, report);
     console.log(
       JSON.stringify({
         level: 'info',
@@ -56,8 +53,8 @@ export interface IncomingFile {
 }
 
 /**
- * Validates and stores the uploaded report on disk under a random id, then starts Gemini
- * extraction in the background (it writes a JSON file next to the report when done).
+ * Validates and stores the uploaded report (S3 or local folder) under a random id, then starts
+ * Gemini extraction in the background (it stores the JSON next to the report when done).
  * Returns without waiting for Gemini. The original filename is never used as a path.
  * @param file - File parsed from the multipart request, if any
  * @returns Metadata for the stored report
@@ -74,9 +71,7 @@ export async function saveReport(file: IncomingFile | undefined): Promise<Upload
   }
 
   const id = randomUUID();
-  const filePath = path.join(config.uploadDir, `${id}${type.extension}`);
-  await mkdir(config.uploadDir, { recursive: true });
-  await writeFile(filePath, file.buffer);
+  const { key } = await saveReportFile(id, type.extension, file.buffer, file.mimeType);
 
   const report: UploadedReport = {
     id,
@@ -87,25 +82,8 @@ export async function saveReport(file: IncomingFile | undefined): Promise<Upload
   };
 
   // Not awaited on purpose: the client gets its answer now; Gemini finishes in the background.
-  void extractInBackground(filePath, report);
+  void extractInBackground(key, report);
   return report;
-}
-
-/**
- * Checks whether a stored report file exists, whatever its accepted extension.
- * @param id - Report id (already validated as a UUID)
- * @returns True if the uploaded file is on disk
- */
-async function reportFileExists(id: string): Promise<boolean> {
-  for (const { extension } of Object.values(ACCEPTED_FILE_TYPES)) {
-    try {
-      await access(path.join(config.uploadDir, `${id}${extension}`));
-      return true;
-    } catch {
-      // Not this extension; try the next one.
-    }
-  }
-  return false;
 }
 
 /**

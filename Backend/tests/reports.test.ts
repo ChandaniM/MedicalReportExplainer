@@ -4,6 +4,32 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { config } from '../src/config/index.js';
+import { NO_DIAGNOSIS_TEXT } from '../src/constants/index.js';
+
+// The knowledge library (Ollama + Qdrant) is replaced by fixed passages; it has its own unit tests.
+const rag = vi.hoisted(() => ({ findSourcesForTests: vi.fn(), findSourcesForQuestion: vi.fn() }));
+vi.mock('../src/services/rag/sourceMatcher.js', () => rag);
+
+/** A library passage as the search returns it. */
+const passage = (testId: string, title: string, section: string, text: string) => ({
+  testId,
+  title,
+  section,
+  text,
+  url: `https://medlineplus.gov/lab-tests/${testId}/`,
+  attribution: 'Source: MedlinePlus, National Library of Medicine',
+  otherNames: [],
+  source: 'medlineplus',
+  sampleType: ['blood'],
+  reviewed: false,
+  lastUpdated: null,
+  docHash: 'h',
+  embeddingModel: 'ollama/nomic-embed-text',
+  chunkIndex: 0,
+  score: 0.8,
+});
+const HB_PASSAGE = passage('hemoglobin-test', 'Hemoglobin Test', 'What do the results mean?', 'Low hemoglobin levels may be a sign of a low iron level.');
+const WBC_PASSAGE = passage('white-blood-count-wbc', 'White Blood Count (WBC)', 'What is a WBC?', 'White blood cells help fight infection.');
 
 const app = createApp();
 const UPLOAD_URL = '/api/v1/reports/upload';
@@ -50,7 +76,7 @@ const waitForLog = (spy: ReturnType<typeof vi.spyOn>) => vi.waitFor(() => expect
 
 /** Reads the JSON file written next to a stored report. */
 const readExtracted = async (id: string) =>
-  JSON.parse(await readFile(path.join(config.uploadDir, `${id}.json`), 'utf8'));
+  JSON.parse(await readFile(path.join(config.uploadDir, 'reports', `${id}.json`), 'utf8'));
 
 /** Parses the single JSON log line passed to a console spy. */
 const loggedLine = (spy: ReturnType<typeof vi.spyOn>) => JSON.parse(spy.mock.calls[0]![0] as string);
@@ -59,6 +85,11 @@ let logSpy: ReturnType<typeof vi.spyOn>;
 let errorSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  // By default every test name matches its page: Hemoglobin -> hemoglobin page, anything else -> WBC page.
+  rag.findSourcesForTests.mockImplementation(async (tests: { name: string }[]) =>
+    tests.map((test) => (test.name === 'Hemoglobin' ? { testId: 'hemoglobin-test', passages: [HB_PASSAGE] } : { testId: 'white-blood-count-wbc', passages: [WBC_PASSAGE] })),
+  );
+  rag.findSourcesForQuestion.mockResolvedValue([HB_PASSAGE]);
   logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
@@ -290,6 +321,7 @@ describe('explanation', () => {
     tests: [
       {
         id: 't1',
+        usedSources: ['s1'],
         whatItMeasures: 'The part of red blood cells that carries oxygen.',
         whatThisMeans: 'A little below the usual range.',
         commonReasons: ['Not enough iron-rich food'],
@@ -298,6 +330,7 @@ describe('explanation', () => {
       },
       {
         id: 't2',
+        usedSources: ['s2'],
         whatItMeasures: 'Cells that fight infection.',
         whatThisMeans: 'In the usual range.',
         commonReasons: ['should be dropped'],
@@ -324,6 +357,84 @@ describe('explanation', () => {
     logSpy.mockClear();
     return id;
   };
+
+  it('explains each test only from its matched MedlinePlus passages, and shows them as sources', async () => {
+    const id = await uploadAndRead();
+    const fetchMock = mockGemini(geminiOk(EXPLAINED));
+    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await waitForLog(logSpy);
+
+    // The matcher got each test's name, section and code-decided status.
+    expect(rag.findSourcesForTests).toHaveBeenCalledWith([
+      expect.objectContaining({ name: 'Hemoglobin', section: 'Haematology', status: 'low' }),
+      expect.objectContaining({ name: 'WBC', status: 'normal' }),
+    ]);
+    // Gemini got the passages, numbered, next to their test.
+    const sentInput = JSON.parse(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).contents[0].parts[1].text);
+    expect(sentInput.tests[0].sources).toEqual([{ id: 's1', from: 'Hemoglobin Test - What do the results mean?', text: HB_PASSAGE.text }]);
+    expect(sentInput.tests[1].sources).toEqual([{ id: 's2', from: 'White Blood Count (WBC) - What is a WBC?', text: WBC_PASSAGE.text }]);
+
+    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    expect(explanation.tests[0]).toMatchObject({
+      hasTrustedSource: true,
+      sourceTestId: 'hemoglobin-test',
+      sources: [
+        {
+          title: 'Hemoglobin Test',
+          section: 'What do the results mean?',
+          url: 'https://medlineplus.gov/lab-tests/hemoglobin-test/',
+          attribution: 'Source: MedlinePlus, National Library of Medicine',
+        },
+      ],
+    });
+    expect(loggedLine(logSpy)).toMatchObject({ message: 'Explanation saved', testsWithSources: 2, testsWithoutSources: 0, uncitedTests: 0 });
+  });
+
+  it('gives no AI text for a test with no trusted source, even if Gemini wrote some', async () => {
+    rag.findSourcesForTests.mockImplementation(async (tests: unknown[]) =>
+      tests.map((_test, index) => (index === 0 ? { testId: null, passages: [] } : { testId: 'white-blood-count-wbc', passages: [WBC_PASSAGE] })),
+    );
+    const id = await uploadAndRead();
+    mockGemini(geminiOk({ ...EXPLAINED, tests: [{ ...EXPLAINED.tests[0], usedSources: [] }, { ...EXPLAINED.tests[1], usedSources: ['s1'] }] }));
+    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await waitForLog(logSpy);
+
+    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    expect(explanation.tests[0]).toMatchObject({
+      name: 'Hemoglobin',
+      status: 'low',
+      hasTrustedSource: false,
+      sourceTestId: null,
+      sources: [],
+      whatItMeasures: '',
+      whatThisMeans: '',
+      commonReasons: [],
+      lifestyleTips: [],
+      foodSuggestions: { vegetarian: [], nonVegetarian: [], limit: [] },
+    });
+    expect(explanation.tests[1]).toMatchObject({ hasTrustedSource: true, sources: [expect.objectContaining({ title: 'White Blood Count (WBC)' })] });
+    expect(loggedLine(logSpy)).toMatchObject({ testsWithSources: 1, testsWithoutSources: 1 });
+  });
+
+  it('ignores citations of passages it was not given, and then shows the given ones', async () => {
+    const id = await uploadAndRead();
+    mockGemini(geminiOk({ ...EXPLAINED, tests: [{ ...EXPLAINED.tests[0], usedSources: ['s99'] }, EXPLAINED.tests[1]] }));
+    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await waitForLog(logSpy);
+
+    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    expect(explanation.tests[0].sources).toEqual([expect.objectContaining({ title: 'Hemoglobin Test' })]);
+    expect(loggedLine(logSpy)).toMatchObject({ uncitedTests: 1 });
+  });
+
+  it('reports "failed" when the knowledge library cannot be reached', async () => {
+    rag.findSourcesForTests.mockRejectedValue(new Error('Ollama is not reachable'));
+    const id = await uploadAndRead();
+    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await waitForLog(errorSpy);
+    expect((await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data).toEqual({ id, status: 'failed' });
+    expect(loggedLine(errorSpy)).toMatchObject({ message: 'Explanation failed', cause: 'Ollama is not reachable' });
+  });
 
   it('explains the saved report: code sets the status, Gemini writes the words', async () => {
     const id = await uploadAndRead();
@@ -384,6 +495,30 @@ describe('explanation', () => {
     expect(res.status).toBe(409);
   });
 
+  it('removes AI sentences that say the patient has, or does not have, a condition', async () => {
+    const id = await uploadAndRead();
+    const claims = {
+      ...EXPLAINED,
+      summary: "Your hemoglobin is slightly low. You don't have any other problems.",
+      tests: [
+        { ...EXPLAINED.tests[0]!, whatThisMeans: 'A little below the usual range. You have iron deficiency anaemia.', commonReasons: ['Not enough iron-rich food', 'You have anaemia'] },
+        { ...EXPLAINED.tests[1]!, whatThisMeans: 'Your body is healthy. You do not have an infection.' },
+      ],
+      questionsForDoctor: ['Do I have anaemia?'],
+    };
+    mockGemini(geminiOk(claims));
+    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await waitForLog(logSpy);
+
+    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    expect(explanation.summary).toBe('Your hemoglobin is slightly low.');
+    expect(explanation.tests[0]).toMatchObject({ whatThisMeans: 'A little below the usual range.', commonReasons: ['Not enough iron-rich food'] });
+    // Nothing was left, so the fixed sentence for a normal result is shown.
+    expect(explanation.tests[1].whatThisMeans).toBe(NO_DIAGNOSIS_TEXT.NORMAL);
+    // A question for the doctor is fine.
+    expect(explanation.questionsForDoctor).toEqual(['Do I have anaemia?']);
+  });
+
   it('returns 404 when no explanation was asked for, or the report does not exist', async () => {
     const id = await uploadAndRead();
     expect((await request(app).get(`/api/v1/reports/${id}/explanation`)).status).toBe(404);
@@ -409,12 +544,18 @@ describe('questions about a report', () => {
 
   it('answers from the report data and saves the chat', async () => {
     const id = await uploadAndRead();
-    const fetchMock = mockGemini(geminiOk({ answer: 'Your hemoglobin is 11.2 g/dL, a little below the range.' }));
+    const fetchMock = mockGemini(geminiOk({ answer: 'Your hemoglobin is 11.2 g/dL, a little below the range.', usedSources: ['s1'] }));
 
     const res = await ask(id, '  Is my hemoglobin ok?  ');
     expect(res.status).toBe(200);
     expect(res.body.data.question).toMatchObject({ role: 'user', text: 'Is my hemoglobin ok?' });
-    expect(res.body.data.answer).toMatchObject({ role: 'assistant', text: 'Your hemoglobin is 11.2 g/dL, a little below the range.' });
+    expect(res.body.data.answer).toMatchObject({
+      role: 'assistant',
+      text: 'Your hemoglobin is 11.2 g/dL, a little below the range.',
+      sources: [expect.objectContaining({ title: 'Hemoglobin Test', url: 'https://medlineplus.gov/lab-tests/hemoglobin-test/' })],
+    });
+    // The question was searched in the library, and the found passage was sent to Gemini.
+    expect(rag.findSourcesForQuestion).toHaveBeenCalledWith('Is my hemoglobin ok?', []);
 
     // Gemini gets the results with their code-decided status, never the name or patient id.
     const sent = JSON.stringify(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).contents);
@@ -425,6 +566,36 @@ describe('questions about a report', () => {
 
     const history = await request(app).get(`/api/v1/reports/${id}/questions`);
     expect(history.body.data.messages.map((m: { role: string }) => m.role)).toEqual(['user', 'assistant']);
+  });
+
+  it('never answers "do I have ...?" with a yes or no', async () => {
+    const id = await uploadAndRead();
+    mockGemini(geminiOk({ answer: "No, you don't have kidney stones. Your kidneys are working well.", usedSources: ['s1'] }));
+
+    const res = await ask(id, 'Do I have kidney stones?');
+    expect(res.status).toBe(200);
+    expect(res.body.data.answer).toMatchObject({ role: 'assistant', text: NO_DIAGNOSIS_TEXT.CHAT_REPLY });
+    expect(res.body.data.answer.sources).toBeUndefined();
+  });
+
+  it('searches only the pages matched to this report once it is explained, and drops made-up citations', async () => {
+    const id = await uploadAndRead();
+    const explained = { summary: 'ok', tests: [{ id: 't1', usedSources: ['s1'], whatItMeasures: 'x', whatThisMeans: 'y', commonReasons: [], foodSuggestions: { vegetarian: [], nonVegetarian: [], limit: [] }, lifestyleTips: [] }], questionsForDoctor: [] };
+    mockGemini(geminiOk(explained));
+    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await vi.waitFor(() => expect(logSpy.mock.calls.some((call: unknown[]) => String(call[0]).includes('Explanation saved'))).toBe(true));
+
+    mockGemini(geminiOk({ answer: 'Some answer.', usedSources: ['s7'] }));
+    const res = await ask(id, 'Is my hemoglobin ok?');
+    expect(rag.findSourcesForQuestion).toHaveBeenCalledWith('Is my hemoglobin ok?', ['hemoglobin-test']);
+    expect(res.body.data.answer.sources).toBeUndefined();
+  });
+
+  it('returns 502 when the knowledge library cannot be reached', async () => {
+    const id = await uploadAndRead();
+    rag.findSourcesForQuestion.mockRejectedValue(new Error('Qdrant is down'));
+    const res = await ask(id, 'Is my hemoglobin ok?');
+    expect(res.status).toBe(502);
   });
 
   it('sends earlier messages with the next question', async () => {

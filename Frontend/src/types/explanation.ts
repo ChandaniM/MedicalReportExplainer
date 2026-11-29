@@ -6,6 +6,14 @@ export type TestStatus = (typeof TEST_STATUS)[keyof typeof TEST_STATUS];
 /** Which food list to show. */
 export type Diet = (typeof DIET)[keyof typeof DIET];
 
+/** A trusted passage an explanation or answer is based on. Mirrors the backend ExplanationSource. */
+export interface ExplanationSource {
+  title: string;
+  section: string;
+  url: string;
+  attribution: string;
+}
+
 /** One explained test. Mirrors the backend ExplainedTest. */
 export interface ExplainedTest {
   name: string;
@@ -18,6 +26,9 @@ export interface ExplainedTest {
   commonReasons: string[];
   foodSuggestions: { vegetarian: string[]; nonVegetarian: string[]; limit: string[] };
   lifestyleTips: string[];
+  /** False when no trusted page matched: no explanation, show "ask your doctor". */
+  hasTrustedSource: boolean;
+  sources: ExplanationSource[];
 }
 
 /** The explanation of a report. Mirrors the backend Explanation. */

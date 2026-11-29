@@ -5,6 +5,12 @@ import { mockRoutes, renderWithQuery } from '../../test/utils';
 import { ExplanationPage } from './ExplanationPage';
 
 const REPORT = { id: 'report-1', originalName: 'blood test.pdf', sizeBytes: 5, mimeType: 'application/pdf', uploadedAt: '' };
+const HB_SOURCE = {
+  title: 'Hemoglobin Test',
+  section: 'What do the results mean?',
+  url: 'https://medlineplus.gov/lab-tests/hemoglobin-test/',
+  attribution: 'Source: MedlinePlus, National Library of Medicine',
+};
 const NO_ADVICE = { commonReasons: [], foodSuggestions: { vegetarian: [], nonVegetarian: [], limit: [] }, lifestyleTips: [] };
 const EXPLANATION = {
   reportId: REPORT.id,
@@ -18,8 +24,11 @@ const EXPLANATION = {
       commonReasons: ['Not enough iron-rich food'],
       foodSuggestions: { vegetarian: ['Palak sabzi'], nonVegetarian: ['Eggs'], limit: ['Tea after meals'] },
       lifestyleTips: ['Eat amla with meals'],
+      hasTrustedSource: true,
+      sources: [HB_SOURCE],
     },
-    { name: 'WBC', value: '7.6', unit: 'thou/uL', range: '4 - 10', status: 'normal', whatItMeasures: 'Cells that fight infection.', whatThisMeans: 'In range.', ...NO_ADVICE },
+    { name: 'WBC', value: '7.6', unit: 'thou/uL', range: '4 - 10', status: 'normal', whatItMeasures: 'Cells that fight infection.', whatThisMeans: 'In range.', ...NO_ADVICE, hasTrustedSource: true, sources: [] },
+    { name: 'Rare marker X', value: '3', unit: null, range: null, status: 'unknown', whatItMeasures: '', whatThisMeans: '', ...NO_ADVICE, hasTrustedSource: false, sources: [] },
   ],
   questionsForDoctor: ['Should I check my iron?'],
   disclaimer: 'This is not a diagnosis.',
@@ -69,6 +78,25 @@ describe('ExplanationPage', () => {
     expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('http://api.test/api/v1/reports/report-1/explanation');
   });
 
+  it('shows the trusted source under the card, and labels food and habits as general suggestions', async () => {
+    mockFetch(result('done'));
+    renderPage();
+    const card = await screen.findByRole('article');
+    const link = within(card).getByRole('link', { name: 'Hemoglobin Test' });
+    expect(link).toHaveAttribute('href', 'https://medlineplus.gov/lab-tests/hemoglobin-test/');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(within(card).getByText(/Source: MedlinePlus, National Library of Medicine/)).toBeInTheDocument();
+    expect(within(card).getByText('General suggestions, not from a medical source')).toBeInTheDocument();
+  });
+
+  it('says to ask the doctor for a test with no trusted source', async () => {
+    mockFetch(result('done'));
+    renderPage();
+    const others = await screen.findByRole('region', { name: 'Other results' });
+    expect(within(others).getByText('Rare marker X')).toBeInTheDocument();
+    expect(within(others).getByText(/We don't have trusted information on this test yet/)).toBeInTheDocument();
+  });
+
   it('switches food suggestions between vegetarian and non-vegetarian', async () => {
     mockFetch(result('done'));
     renderPage();
@@ -82,7 +110,10 @@ describe('ExplanationPage', () => {
   });
 
   it('answers a question about the report and shows the chat', async () => {
-    const answer = { question: { role: 'user', text: 'Is my hemoglobin ok?', at: '' }, answer: { role: 'assistant', text: 'It is a little low.', at: '' } };
+    const answer = {
+      question: { role: 'user', text: 'Is my hemoglobin ok?', at: '' },
+      answer: { role: 'assistant', text: 'It is a little low.', at: '', sources: [HB_SOURCE] },
+    };
     const fetchMock = mockRoutes({
       'GET /explanation': [result('done')],
       'GET /questions': [NO_MESSAGES],
@@ -94,6 +125,8 @@ describe('ExplanationPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
 
     expect(await screen.findByText('It is a little low.')).toBeInTheDocument();
+    const chat = screen.getByRole('region', { name: 'Ask about your report' });
+    expect(within(chat).getByRole('link', { name: 'Hemoglobin Test' })).toHaveAttribute('href', HB_SOURCE.url);
     expect(screen.getByText('Is my hemoglobin ok?')).toBeInTheDocument();
     expect(box).toHaveValue('');
     const post = (fetchMock.mock.calls as unknown as [string, RequestInit][]).find(([, init]) => init?.method === 'POST')!;

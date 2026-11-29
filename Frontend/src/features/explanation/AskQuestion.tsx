@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type KeyboardEvent } from 'react';
+import { SourceList } from '../../components/SourceList';
 import { StatusMessage } from '../../components/StatusMessage';
 import { CHAT_ROLE, QUESTION_MAX_LENGTH } from '../../constants/api';
 import { MESSAGES } from '../../constants/messages';
@@ -53,6 +54,7 @@ export function AskQuestion({ reportId }: { reportId: string }) {
             <li key={index} className={`chat__message chat__message--${message.role}`}>
               <span className="chat__author">{message.role === CHAT_ROLE.USER ? MESSAGES.ASK_YOU : MESSAGES.ASK_ASSISTANT}</span>
               <p className="chat__text">{message.text}</p>
+              {message.sources && <SourceList sources={message.sources} />}
             </li>
           ))}
         </ol>

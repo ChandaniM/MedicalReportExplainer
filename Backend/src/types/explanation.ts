@@ -12,9 +12,22 @@ export interface FoodSuggestions {
   limit: string[];
 }
 
+/** A trusted passage an explanation or answer is based on, as shown to the user. */
+export interface ExplanationSource {
+  /** Page title, e.g. "Hemoglobin Test". */
+  title: string;
+  /** Section the passage is from, e.g. "What do the results mean?". */
+  section: string;
+  url: string;
+  /** Required credit, e.g. "Source: MedlinePlus, National Library of Medicine". */
+  attribution: string;
+}
+
 /** What Gemini writes about one test. Mirrors EXPLANATION_SCHEMA. */
 export interface GeminiTestExplanation {
   id: string;
+  /** Ids of the given passages the explanation is based on. */
+  usedSources: string[];
   whatItMeasures: string;
   whatThisMeans: string;
   commonReasons: string[];
@@ -30,12 +43,21 @@ export interface GeminiExplanation {
 }
 
 /** One test as shown on the explanation page: the result, its status, and the explanation. */
-export interface ExplainedTest extends Omit<GeminiTestExplanation, 'id'> {
+export interface ExplainedTest extends Omit<GeminiTestExplanation, 'id' | 'usedSources'> {
   name: string;
   value: string;
   unit: string | null;
   range: string | null;
   status: TestStatus;
+  /**
+   * False when no trusted page matched this test: then the explanation fields are empty and the
+   * page shows "ask your doctor" instead.
+   */
+  hasTrustedSource: boolean;
+  /** Library page matched to this test (used to keep chat answers about this report). */
+  sourceTestId: string | null;
+  /** The passages the explanation is based on. */
+  sources: ExplanationSource[];
 }
 
 /** Contents of the `<id>.explanation.json` file. */

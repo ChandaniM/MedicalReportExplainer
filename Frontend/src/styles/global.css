@@ -364,6 +364,25 @@ button:focus-visible { outline: 2px solid var(--color-text); outline-offset: 3px
   .spinner, .skeleton__bar { animation: none; }
 }
 
+/* Sources and labels (RAG) */
+.sources { font-size: 0.85rem; line-height: 1.5; color: var(--color-muted); overflow-wrap: anywhere; }
+.sources__label { font-weight: 600; }
+.sources a { color: var(--color-text); text-underline-offset: 2px; }
+.sources a:hover { text-decoration-thickness: 2px; }
+.sources a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; border-radius: 2px; }
+.chat__message--assistant .sources { margin-top: 6px; }
+
+.no-source {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--color-unknown-bg);
+  border-radius: var(--radius-input);
+  line-height: 1.5;
+}
+
+.general { display: grid; gap: 14px; padding-top: 14px; border-top: 1px dashed var(--color-border-soft); }
+.general__label { margin: 0; font-size: 0.8rem; font-style: italic; color: var(--color-muted); }
+
 /* Small screens: each test row becomes a stacked card. */
 @media (max-width: 640px) {
   .card { padding: 16px; }

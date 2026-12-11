@@ -3,3 +3,6 @@ software-factory 2
 docs
 # Local secrets for docker compose (GEMINI_API_KEY). Never commit.
 .env
+
+# Archify diagram workspace (generated)
+.archify/

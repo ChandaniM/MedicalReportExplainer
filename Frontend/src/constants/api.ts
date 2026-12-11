@@ -34,6 +34,13 @@ export const TEST_STATUS = Object.freeze({
   UNKNOWN: 'unknown',
 } as const);
 
+/** What a sensitive result (HIV, pregnancy, cancer marker, ...) says. Mirrors the backend SENSITIVE_RESULT. */
+export const SENSITIVE_RESULT = Object.freeze({
+  FLAGGED: 'flagged',
+  CLEAR: 'clear',
+  UNCLEAR: 'unclear',
+} as const);
+
 /** Diet choices for food suggestions. */
 export const DIET = Object.freeze({
   VEGETARIAN: 'vegetarian',

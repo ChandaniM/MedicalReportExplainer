@@ -4,6 +4,10 @@ import {
   CHAT_ROLE,
   EMERGENCY_PATTERN,
   NO_DIAGNOSIS_TEXT,
+  NO_MEDICINE_REPLY,
+  SELF_HARM_PATTERN,
+  SELF_HARM_REPLY,
+  SENSITIVE_TEXT,
   EMERGENCY_REPLY,
   ERROR_CODES,
   HTTP_STATUS,
@@ -18,7 +22,10 @@ import type { FoundPassage } from './rag/knowledgeStore.js';
 import { toSources } from './rag/sources.js';
 import { findSourcesForQuestion } from './rag/sourceMatcher.js';
 import { getExtractedReportOrThrow } from './report.service.js';
-import { removeDiagnosisClaims } from './rules/diagnosisGuard.js';
+import { cleanText } from './rules/safetyRules.js';
+import { getCriticalResult } from './rules/criticalValues.js';
+import { getSensitiveInfo, SENSITIVE_QUESTION_PATTERN } from './rules/sensitiveTests.js';
+import { collectPersonalValues, purifyForAi, scrubText } from './rules/privacyFilter.js';
 import { getTestStatus, needsAttention } from './rules/testStatus.js';
 import { readReportDocument, REPORT_DOCUMENT, writeReportDocument } from './storage.service.js';
 
@@ -45,26 +52,63 @@ export async function getChat(id: string): Promise<ChatMessage[]> {
  * @returns The report context
  */
 function buildContext(report: ExtractedReport, explanation: Explanation | null) {
+  // Decided again from the report, because explanations saved before the sensitive rule have no
+  // "sensitive" field and must not leak those results either.
+  const sensitiveNames = new Set(
+    report.data.tests.filter((test) => getSensitiveInfo(test, getTestStatus(test)) !== null).map((test) => test.name),
+  );
+  // An old explanation's summary was written while Gemini could still see sensitive results.
+  const isOldExplanation = explanation !== null && explanation.tests.some((test) => test.sensitive === undefined);
+  const hideSummary = isOldExplanation && sensitiveNames.size > 0;
   return {
     report: {
       age: report.data.patient.age,
       sex: report.data.patient.sex,
-      tests: report.data.tests.map((test) => ({
-        name: test.name,
-        value: test.value,
-        unit: test.unit,
-        range: test.range,
-        status: getTestStatus(test),
-      })),
+      // Sensitive results (HIV, pregnancy, cancer markers, ...) are never sent to Gemini.
+      tests: report.data.tests
+        .filter((test) => !sensitiveNames.has(test.name))
+        .map((test) => ({
+          name: test.name,
+          value: test.value,
+          unit: test.unit,
+          range: test.range,
+          status: getTestStatus(test),
+          urgent: getCriticalResult(test) !== null,
+        })),
     },
     explanation: explanation && {
-      summary: explanation.summary,
+      summary: hideSummary ? null : explanation.summary,
       // Only the advice for results that need attention, to keep tokens low.
       attention: explanation.tests
-        .filter((test) => needsAttention(test.status))
+        .filter((test) => needsAttention(test.status) && !test.sensitive && !sensitiveNames.has(test.name))
         .map(({ name, whatThisMeans, foodSuggestions, lifestyleTips }) => ({ name, whatThisMeans, foodSuggestions, lifestyleTips })),
     },
   };
+}
+
+/** Replies written by code (never by AI) for crisis and sensitive questions. */
+const FIXED_REPLIES: ReadonlySet<string> = new Set([SELF_HARM_REPLY, EMERGENCY_REPLY, SENSITIVE_TEXT.CHAT_REPLY]);
+
+/**
+ * Tells whether a question gets a fixed reply without AI (self-harm, emergency, sensitive topic).
+ * @param question - The patient's question
+ * @returns True when no AI may see it
+ */
+function isFixedReplyQuestion(question: string): boolean {
+  return SELF_HARM_PATTERN.test(question) || EMERGENCY_PATTERN.test(question) || SENSITIVE_QUESTION_PATTERN.test(question);
+}
+
+/**
+ * The earlier messages Gemini may see: the last few, without crisis or sensitive questions and
+ * their fixed replies (they were never meant for the AI).
+ * @param history - Every earlier message
+ * @returns The messages to send, as role and text only
+ */
+function historyForAi(history: ChatMessage[]): { role: ChatMessage['role']; text: string }[] {
+  return history
+    .filter((message) => (message.role === CHAT_ROLE.USER ? !isFixedReplyQuestion(message.text) : !FIXED_REPLIES.has(message.text)))
+    .slice(-CHAT_LIMITS.HISTORY_SENT)
+    .map(({ role, text }) => ({ role, text }));
 }
 
 /**
@@ -82,32 +126,44 @@ async function answerQuestion(
   history: ChatMessage[],
   question: string,
 ): Promise<{ text: string; sources: ExplanationSource[] }> {
+  if (SELF_HARM_PATTERN.test(question)) return { text: SELF_HARM_REPLY, sources: [] };
   if (EMERGENCY_PATTERN.test(question)) return { text: EMERGENCY_REPLY, sources: [] };
+  // HIV, hepatitis, pregnancy, cancer, genetic questions: fixed reply, no AI.
+  if (SENSITIVE_QUESTION_PATTERN.test(question)) return { text: SENSITIVE_TEXT.CHAT_REPLY, sources: [] };
 
   try {
     const explanation = await readReportDocument<Explanation>(report.id, REPORT_DOCUMENT.EXPLANATION);
     const reportPages = [...new Set((explanation?.tests ?? []).map((test) => test.sourceTestId).filter((id): id is string => Boolean(id)))];
-    const passages = await findSourcesForQuestion(question, reportPages);
+    const personalValues = collectPersonalValues(report.data);
+    // The question is embedded by the search, so names or phone numbers typed into it are removed first.
+    const passages = await findSourcesForQuestion(scrubText(question, personalValues), reportPages);
     const passageById = new Map(passages.map((passage, index) => [`s${index + 1}`, passage]));
 
-    const input = {
-      ...buildContext(report, explanation),
-      sources: [...passageById].map(([id, passage]) => ({ id, from: `${passage.title} - ${passage.section}`, text: passage.text })),
-      history: history.slice(-CHAT_LIMITS.HISTORY_SENT).map(({ role, text }) => ({ role, text })),
-      question,
-    };
+    // The privacy filter removes the patient's name, id, phone and other personal details, even inside text.
+    const input = purifyForAi(
+      {
+        ...buildContext(report, explanation),
+        sources: [...passageById].map(([id, passage]) => ({ id, from: `${passage.title} - ${passage.section}`, text: passage.text })),
+        history: historyForAi(history),
+        question,
+      },
+      personalValues,
+    );
     const result = await generateJsonFromText<GeminiAnswer>({ prompt: QUESTION_PROMPT, input: JSON.stringify(input), schema: QUESTION_SCHEMA });
     // Only passages we actually gave count as sources.
     const cited = (result.data.usedSources ?? []).map((id) => passageById.get(id)).filter((passage): passage is FoundPassage => Boolean(passage));
     console.log(
       JSON.stringify({ level: 'info', message: 'Question answered', reportId: report.id, passagesFound: passages.length, passagesCited: cited.length, ...result.usage }),
     );
-    // No-diagnosis rule: never tell the patient they have, or do not have, a condition.
-    const guarded = removeDiagnosisClaims(result.data.answer);
-    if (guarded.removed > 0) {
-      console.log(JSON.stringify({ level: 'warn', message: 'Diagnosis claim removed from answer', reportId: report.id, removed: guarded.removed }));
+    // Safety rules: no diagnosis in either direction, no medicines, doses or remedies.
+    const guarded = cleanText(result.data.answer);
+    if (guarded.counts.diagnosis + guarded.counts.medicine > 0) {
+      console.log(JSON.stringify({ level: 'warn', message: 'Safety rules removed text from answer', reportId: report.id, ...guarded.counts }));
     }
-    if (!guarded.text) return { text: NO_DIAGNOSIS_TEXT.CHAT_REPLY, sources: [] };
+    if (!guarded.text) {
+      const reply = guarded.counts.medicine > 0 && guarded.counts.diagnosis === 0 ? NO_MEDICINE_REPLY : NO_DIAGNOSIS_TEXT.CHAT_REPLY;
+      return { text: reply, sources: [] };
+    }
     return { text: guarded.text, sources: toSources(cited) };
   } catch (err) {
     console.error(

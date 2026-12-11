@@ -78,6 +78,52 @@ describe('ExplanationPage', () => {
     expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('http://api.test/api/v1/reports/report-1/explanation');
   });
 
+  it('shows urgent results first, with a banner that says to contact a doctor today and gives 112 and 108', async () => {
+    const potassium = {
+      name: 'Potassium', value: '6.9', unit: 'mmol/L', range: '3.5 - 5.1', status: 'high', urgent: true,
+      whatItMeasures: 'An electrolyte.', whatThisMeans: 'Needs a doctor today.', ...NO_ADVICE, lifestyleTips: ['Contact a doctor today about this result.'],
+      hasTrustedSource: true, sources: [],
+    };
+    const withUrgent = { ...EXPLANATION, tests: [...EXPLANATION.tests, potassium] };
+    mockFetch({ status: 200, body: { success: true, data: { id: REPORT.id, status: 'done', explanation: withUrgent } } });
+    renderPage();
+
+    const banner = await screen.findByRole('alert');
+    expect(within(banner).getByRole('heading', { name: 'Some results need a doctor today' })).toBeInTheDocument();
+    expect(banner).toHaveTextContent('Potassium: 6.9 mmol/L');
+    expect(banner).toHaveTextContent(/112.*108/);
+
+    // The urgent card comes first and is marked Urgent.
+    const cards = screen.getAllByRole('article');
+    expect(within(cards[0]!).getByRole('heading', { name: 'Potassium' })).toBeInTheDocument();
+    expect(within(cards[0]!).getByText('Urgent')).toBeInTheDocument();
+    expect(within(cards[1]!).queryByText('Urgent')).not.toBeInTheDocument();
+  });
+
+  it('shows a flagged sensitive result under Needs attention with a calm label and its fixed note', async () => {
+    const hiv = {
+      name: 'HIV 1 & 2 Antibodies', value: 'Reactive', unit: null, range: 'Non Reactive', status: 'unknown',
+      sensitive: { category: 'infection', result: 'flagged' },
+      whatItMeasures: '', whatThisMeans: 'This screening result is marked as positive or reactive. It always needs a confirmatory test.',
+      ...NO_ADVICE, hasTrustedSource: false, sources: [],
+    };
+    mockFetch({ status: 200, body: { success: true, data: { id: REPORT.id, status: 'done', explanation: { ...EXPLANATION, tests: [...EXPLANATION.tests, hiv] } } } });
+    renderPage();
+
+    const card = (await screen.findAllByRole('article')).find((c) => within(c).queryByRole('heading', { name: 'HIV 1 & 2 Antibodies' }))!;
+    expect(within(card).getByText('Talk to your doctor')).toBeInTheDocument();
+    expect(within(card).queryByText('Not checked')).not.toBeInTheDocument();
+    expect(within(card).getByText(/always needs a confirmatory test/)).toBeInTheDocument();
+    expect(within(card).queryByText(/We don't have trusted information/)).not.toBeInTheDocument();
+  });
+
+  it('shows no urgent banner when nothing is urgent', async () => {
+    mockFetch(result('done'));
+    renderPage();
+    await screen.findByText('Your hemoglobin is slightly low.');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('shows the trusted source under the card, and labels food and habits as general suggestions', async () => {
     mockFetch(result('done'));
     renderPage();

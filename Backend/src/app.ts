@@ -15,6 +15,8 @@ import { reportRouter } from './routes/report.routes.js';
  */
 export function createApp(): Express {
   const app = express();
+  // Behind a proxy (e.g. a Lambda Function URL) the client IP comes from X-Forwarded-For.
+  if (config.trustProxyHops > 0) app.set('trust proxy', config.trustProxyHops);
 
   app.use(requestId);
   app.use(helmet());

@@ -38,10 +38,13 @@ export function TestExplanationCard({ test, diet }: { test: ExplainedTest; diet:
   // Some reports print the unit inside the range already ("4 - 10 thou/uL").
   const rangeText = test.range && test.unit && !test.range.includes(test.unit) ? `${test.range}${unit}` : test.range;
   return (
-    <article className="card explained">
+    <article className={test.urgent ? 'card explained explained--urgent' : 'card explained'}>
       <header className="explained__header">
         <h3 className="explained__name">{test.name}</h3>
-        <StatusBadge status={test.status} />
+        <span className="explained__badges">
+          {test.urgent && <span className="badge badge--urgent">{MESSAGES.URGENT_BADGE}</span>}
+          <StatusBadge status={test.status} sensitive={Boolean(test.sensitive)} />
+        </span>
       </header>
       <dl className="explained__numbers">
         <div>
@@ -56,7 +59,7 @@ export function TestExplanationCard({ test, diet }: { test: ExplainedTest; diet:
         )}
       </dl>
 
-      {!test.hasTrustedSource && <p className="no-source">{MESSAGES.NO_TRUSTED_SOURCE}</p>}
+      {!test.hasTrustedSource && !test.sensitive && <p className="no-source">{MESSAGES.NO_TRUSTED_SOURCE}</p>}
 
       {test.whatItMeasures && (
         <div className="explained__block">
@@ -66,7 +69,7 @@ export function TestExplanationCard({ test, diet }: { test: ExplainedTest; diet:
       )}
       {test.whatThisMeans && (
         <div className="explained__block">
-          <h4 className="explained__subtitle">{MESSAGES.WHAT_IT_MEANS}</h4>
+          <h4 className="explained__subtitle">{test.sensitive ? MESSAGES.SENSITIVE_NOTE_TITLE : MESSAGES.WHAT_IT_MEANS}</h4>
           <p>{test.whatThisMeans}</p>
         </div>
       )}

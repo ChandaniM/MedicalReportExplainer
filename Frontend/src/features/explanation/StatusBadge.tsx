@@ -13,8 +13,11 @@ const STATUS_LABELS: Record<TestStatus, string> = {
 /**
  * Small coloured label for a test status (Normal, High, Low, Abnormal, Not checked).
  * @param props.status - Test status
+ * @param props.sensitive - True for a sensitive result: shows "Talk to your doctor" instead
  * @returns The badge
  */
-export function StatusBadge({ status }: { status: TestStatus }) {
+export function StatusBadge({ status, sensitive = false }: { status: TestStatus; sensitive?: boolean }) {
+  // Sensitive results (HIV, pregnancy, cancer markers, ...) get a calm, neutral label instead of a status.
+  if (sensitive) return <span className="badge badge--sensitive">{MESSAGES.SENSITIVE_BADGE}</span>;
   return <span className={`badge badge--${status}`}>{STATUS_LABELS[status]}</span>;
 }

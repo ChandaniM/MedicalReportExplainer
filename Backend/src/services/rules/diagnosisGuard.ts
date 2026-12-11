@@ -12,6 +12,7 @@
  * "Do I have kidney disease?" is a fair question for the patient to ask their doctor.
  * The prompts carry the same rule; this is the safety net when the AI breaks it.
  */
+import { SENTENCE_SPLIT } from '../../constants/index.js';
 
 /** Words that name a disease or condition. Used with "you have / you may have / you are". */
 const CONDITION_WORDS = String.raw`(?:disease|diseases|disorder|syndrome|infection|infections|cancer|tumou?r|diabetes|diabetic|pre-?diabetes|anaemia|anemia|anaemic|anemic|hepatitis|cirrhosis|fatty liver|stones?|failure|deficiency|leuka?emia|thalassa?emia|hypothyroidism|hyperthyroidism|thyroid problem|gout|jaundice|dengue|malaria|typhoid|tuberculosis|\bTB\b|HIV|AIDS|PCOS|condition|illness|problem|problems)`;
@@ -63,9 +64,6 @@ const HINDI_CLAIMS: RegExp[] = [
 
 /** Every pattern the guard checks. */
 export const DIAGNOSIS_PATTERNS: readonly RegExp[] = Object.freeze([...HAS_CONDITION, ...RULES_OUT_CONDITION, ...HINDI_CLAIMS]);
-
-/** Splits text into sentences, keeping each sentence's own punctuation (also the Hindi "।"). */
-const SENTENCE_SPLIT = /(?<=[.!?।])\s+/;
 
 /**
  * Tells whether one sentence tells the patient they have, or do not have, a condition.

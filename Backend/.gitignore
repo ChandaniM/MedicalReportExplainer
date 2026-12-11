@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-lambda
 .env
 uploads
 tmp-test-uploads

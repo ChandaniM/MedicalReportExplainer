@@ -14,6 +14,10 @@ export const REPORT_DOCUMENT = Object.freeze({
   EXTRACTED: '.json',
   EXPLANATION: '.explanation.json',
   CHAT: '.chat.json',
+  /** Where the extraction job stands (processing / failed / done), so every server instance agrees. */
+  EXTRACTION_STATUS: '.extraction-status.json',
+  /** Where the explanation job stands. */
+  EXPLANATION_STATUS: '.explanation-status.json',
 });
 
 type ReportDocument = (typeof REPORT_DOCUMENT)[keyof typeof REPORT_DOCUMENT];

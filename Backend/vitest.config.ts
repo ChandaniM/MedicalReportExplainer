@@ -11,6 +11,8 @@ export default defineConfig({
       GEMINI_API_KEY: 'test-key',
       GEMINI_MODEL: 'test-model',
       GEMINI_RETRY_DELAY_MS: '1',
+      // One app serves the whole reports suite, which makes more than the default 100 requests.
+      RATE_LIMIT_MAX: '1000',
     },
   },
 });

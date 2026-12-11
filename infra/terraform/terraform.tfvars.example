@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. Never commit the real file.
+
+aws_region = "ap-south-1"
+
+# Your frontend's address. Use a placeholder for the first apply, then put the real
+# Vercel / Netlify / Cloudflare Pages URL here and apply again.
+cors_origins = ["https://medical-report-explainer.vercel.app"]
+
+gemini_api_key = "paste-your-gemini-key"
+
+# Qdrant Cloud free cluster (see DEPLOY.md, step 2)
+qdrant_url     = "https://xxxxxxxx.ap-south-1-0.aws.cloud.qdrant.io:6333"
+qdrant_api_key = "paste-your-qdrant-key"
+
+# Optional: emails you if AWS costs go above $1 in a month
+budget_alert_email = "you@example.com"

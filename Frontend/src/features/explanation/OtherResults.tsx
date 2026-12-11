@@ -21,9 +21,11 @@ export function OtherResults({ tests }: { tests: ExplainedTest[] }) {
             <div className="others__top">
               <span className="others__name">{test.name}</span>
               <span className="others__value">{test.value}{test.unit ? ` ${test.unit}` : ''}</span>
-              <StatusBadge status={test.status} />
+              <StatusBadge status={test.status} sensitive={Boolean(test.sensitive)} />
             </div>
-            {test.hasTrustedSource ? (
+            {test.sensitive ? (
+              <p className="others__note">{test.whatThisMeans}</p>
+            ) : test.hasTrustedSource ? (
               (test.whatThisMeans || test.whatItMeasures) && <p className="others__note">{test.whatItMeasures} {test.whatThisMeans}</p>
             ) : (
               <p className="others__note">{MESSAGES.NO_TRUSTED_SOURCE}</p>

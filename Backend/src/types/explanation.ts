@@ -1,5 +1,6 @@
 import type { REPORT_STATUS, TEST_STATUS } from '../constants/index.js';
 import type { TokenUsage } from '../services/gemini/geminiClient.js';
+import type { SensitiveInfo } from '../services/rules/sensitiveTests.js';
 
 /** Whether a result is in range. Decided by code, never by AI. */
 export type TestStatus = (typeof TEST_STATUS)[keyof typeof TEST_STATUS];
@@ -49,6 +50,13 @@ export interface ExplainedTest extends Omit<GeminiTestExplanation, 'id' | 'usedS
   unit: string | null;
   range: string | null;
   status: TestStatus;
+  /** Far outside the range (a critical value, decided by code): contact a doctor today. */
+  urgent: boolean;
+  /**
+   * Set for HIV, hepatitis, syphilis, pregnancy, cancer-marker and genetic tests (decided by code):
+   * their text is fixed and code-written, and they are never sent to Gemini.
+   */
+  sensitive: SensitiveInfo | null;
   /**
    * False when no trusted page matched this test: then the explanation fields are empty and the
    * page shows "ask your doctor" instead.

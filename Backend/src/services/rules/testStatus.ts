@@ -32,7 +32,7 @@ const FLAG_TO_STATUS: Record<NonNullable<ReportTest['flag']>, TestStatus> = {
  * @param value - Value as printed
  * @returns The number, or null when the value is not a plain number (e.g. "<0.5", "Negative")
  */
-function parseValue(value: string): number | null {
+export function parseValue(value: string): number | null {
   const cleaned = value.replace(THOUSANDS_SEPARATOR, '').trim();
   return PLAIN_NUMBER.test(cleaned) ? Number(cleaned) : null;
 }

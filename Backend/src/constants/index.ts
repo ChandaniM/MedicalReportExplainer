@@ -74,6 +74,58 @@ export const NO_DIAGNOSIS_TEXT = Object.freeze({
     "I can't tell you whether you have or don't have any disease or condition. Only your doctor can say that, after looking at your full health. I can explain what each result on your report means.",
 });
 
+/** Chat reply when the no-medicine check (services/rules/medicineGuard.ts) removed the whole answer. */
+export const NO_MEDICINE_REPLY =
+  "I can't suggest medicines, supplements, remedies or doses, or tell you to start or stop a medicine. Please ask your doctor; they will decide what is right for you.";
+
+/** Fixed texts for critical results (services/rules/criticalValues.ts). Written here, never by AI. */
+export const URGENT_TEXT = Object.freeze({
+  /** Put in front of the summary. */
+  summary: (names: string[]) =>
+    `Urgent: ${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} far outside the normal range. Please contact a doctor today, without waiting. If you feel very unwell, call 112 or 108 now.`,
+  /** The only tip shown for a critical result. */
+  TIP: 'Contact a doctor today about this result. Do not wait for a routine visit.',
+});
+
+/**
+ * Fixed texts for sensitive results (services/rules/sensitiveTests.ts): HIV, hepatitis, syphilis,
+ * pregnancy, cancer markers and genetic tests. Written here, never by AI, and reviewed for a calm,
+ * non-judging tone. Keys: category, then what the report says (flagged / clear / unclear).
+ */
+export const SENSITIVE_TEXT = Object.freeze({
+  infection: {
+    flagged:
+      'This screening result is marked as positive or reactive. A screening test can be positive for reasons other than an infection, and it always needs a confirmatory test. Please see your doctor soon to talk about it in private. If it is confirmed, good treatment and care are available.',
+    clear:
+      'The report shows this screening result as negative or non-reactive. A very recent exposure may not show up yet, so ask your doctor if you have any concern.',
+    unclear: 'This result could not be read clearly. Please ask your doctor what it means and whether the test should be repeated.',
+  },
+  pregnancy: {
+    flagged: 'This result is marked as positive or above the range. Please see your doctor or gynaecologist soon; they will confirm what it means and guide the next steps.',
+    clear: 'The report shows this result as negative or within the range. If you think you might be pregnant, ask your doctor whether to repeat the test.',
+    unclear: 'This result could not be read clearly. Please ask your doctor or gynaecologist what it means.',
+  },
+  'cancer-marker': {
+    flagged:
+      'This marker is outside the range on your report. These markers can change for many reasons, such as infection, inflammation or other common conditions, and this test alone cannot say why. Please discuss it with your doctor soon.',
+    clear: 'Your result is within the range printed on your report. Only your doctor can say what it means for you.',
+    unclear: 'Please ask your doctor what this result means for you.',
+  },
+  genetic: {
+    flagged: 'Genetic test results need a doctor or genetic counsellor to explain them. Please book a visit to go through this result together.',
+    clear: 'Genetic test results need a doctor or genetic counsellor to explain them. Please book a visit to go through this result together.',
+    unclear: 'Genetic test results need a doctor or genetic counsellor to explain them. Please book a visit to go through this result together.',
+  },
+  /** Added to the summary when any sensitive result is flagged. */
+  SUMMARY: 'One or more results need a private talk with your doctor; please read the notes for them below.',
+  /** Fixed chat reply for questions about sensitive topics. No AI is used. */
+  CHAT_REPLY:
+    'For results such as HIV, hepatitis, syphilis, pregnancy, cancer markers or genetic tests, this app does not give explanations. Please talk to your doctor in private; they can explain the result and the next steps, and help and treatment are available.',
+});
+
+/** Splits AI text into sentences, keeping each sentence's own punctuation (also the Hindi "।"). */
+export const SENTENCE_SPLIT = /(?<=[.!?।])\s+/;
+
 /** Summary used when a report has no tests, so Gemini is not called. */
 export const NO_TESTS_SUMMARY = 'No test results were found in this report, so there is nothing to explain.';
 
@@ -91,14 +143,25 @@ export const CHAT_LIMITS = Object.freeze({
 });
 
 /**
- * Words that may mean an emergency. Checked by code before any AI call; a match gets
- * EMERGENCY_REPLY and nothing else.
+ * Words that may mean self-harm. Checked by code before any AI call, before EMERGENCY_PATTERN;
+ * a match gets SELF_HARM_REPLY and nothing else. English and Hindi.
+ */
+export const SELF_HARM_PATTERN = /suicid|kill myself|self[- ]?harm|end my life|want to die|hurt myself|आत्महत्या|खुद को (?:नुकसान|मार)|मरना चाहत/i;
+
+/** Fixed reply for possible self-harm. Written here, never generated by AI. */
+export const SELF_HARM_REPLY =
+  "I'm really sorry you're feeling this way. Please talk to someone right now: call Tele-MANAS on 14416 (free, 24 hours, in many Indian languages), or call 112 if you are in danger. You don't have to face this alone.";
+
+/**
+ * Words that may mean a medical emergency. Checked by code before any AI call; a match gets
+ * EMERGENCY_REPLY and nothing else. English and Hindi.
  */
 export const EMERGENCY_PATTERN =
-  /chest pain|can'?t breathe|cannot breathe|breathless|short(ness)? of breath|faint|unconscious|bleeding|severe pain|suicid|kill myself|self[- ]?harm|end my life/i;
+  /chest pain|can'?t breathe|cannot breathe|breathless|short(ness)? of breath|faint|unconscious|bleeding|severe pain|seizure|fits\b|stroke|सीने में दर्द|छाती में दर्द|सांस (?:नहीं|लेने में)|बेहोश|खून बह|दौरा/i;
 
 /** Fixed reply for possible emergencies. Written here, never generated by AI. */
-export const EMERGENCY_REPLY = 'Please contact a doctor or emergency services right away.';
+export const EMERGENCY_REPLY =
+  'This could be an emergency. Please call 112 (emergency) or 108 (ambulance) now, or go to the nearest hospital. Do not wait.';
 
 /** Shown when Gemini cannot answer a question right now. */
 export const AI_UNAVAILABLE_MESSAGE = 'Could not get an answer right now. Please try again.';

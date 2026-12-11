@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { PageHeader } from '../../components/PageHeader';
 import { ErrorCard, LoadingCard } from '../../components/StateCard';
-import { DIET, REPORT_STATUS, TEST_STATUS } from '../../constants/api';
+import { DIET, REPORT_STATUS, SENSITIVE_RESULT, TEST_STATUS } from '../../constants/api';
 import { MESSAGES } from '../../constants/messages';
 import { useExplanationResult } from '../../hooks/useExplanationResult';
-import type { Diet, Explanation, TestStatus } from '../../types/explanation';
+import type { Diet, ExplainedTest, Explanation, TestStatus } from '../../types/explanation';
 import type { UploadedReport } from '../../types/report';
 import { AskQuestion } from './AskQuestion';
 import { DietToggle } from './DietToggle';
@@ -14,6 +14,16 @@ import { TestExplanationCard } from './TestExplanationCard';
 const TITLE_ID = 'explanation-title';
 const EXPLANATION_STEP = 3;
 const ATTENTION_STATUSES: TestStatus[] = [TEST_STATUS.HIGH, TEST_STATUS.LOW, TEST_STATUS.ABNORMAL];
+
+/**
+ * Tells whether a result goes under "Needs attention": high, low or abnormal, or a flagged
+ * sensitive result (e.g. a reactive screening test), whatever its status.
+ * @param test - One explained test
+ * @returns True when the result needs attention
+ */
+function needsAttention(test: ExplainedTest): boolean {
+  return ATTENTION_STATUSES.includes(test.status) || test.sensitive?.result === SENSITIVE_RESULT.FLAGGED;
+}
 
 interface ExplanationPageProps {
   /** The report being explained. */
@@ -63,12 +73,31 @@ export function ExplanationPage({ report, onEdit }: ExplanationPageProps) {
  */
 function ExplanationContent({ reportId, explanation }: { reportId: string; explanation: Explanation }) {
   const [diet, setDiet] = useState<Diet>(DIET.VEGETARIAN);
-  const attention = explanation.tests.filter((test) => ATTENTION_STATUSES.includes(test.status));
-  const others = explanation.tests.filter((test) => !ATTENTION_STATUSES.includes(test.status));
+  // Urgent (critical) results first; otherwise report order.
+  const attention = explanation.tests
+    .filter(needsAttention)
+    .sort((a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)));
+  const urgent = attention.filter((test) => test.urgent);
+  const others = explanation.tests.filter((test) => !needsAttention(test));
   const hasFood = attention.some((test) => test.foodSuggestions.vegetarian.length + test.foodSuggestions.nonVegetarian.length > 0);
 
   return (
     <div className="review__cards">
+      {urgent.length > 0 && (
+        <section className="urgent" role="alert" aria-labelledby="urgent-title">
+          <h2 id="urgent-title" className="urgent__title">{MESSAGES.URGENT_TITLE}</h2>
+          <ul className="urgent__list">
+            {urgent.map((test, index) => (
+              <li key={`${test.name}-${index}`}>
+                {test.name}: {test.value}
+                {test.unit ? ` ${test.unit}` : ''}
+              </li>
+            ))}
+          </ul>
+          <p className="urgent__text">{MESSAGES.URGENT_TEXT}</p>
+          <p className="urgent__text urgent__text--strong">{MESSAGES.URGENT_EMERGENCY}</p>
+        </section>
+      )}
       <p className="notice" role="note">
         <svg className="notice__icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20">
           <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.6" />

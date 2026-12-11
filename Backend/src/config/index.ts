@@ -31,6 +31,16 @@ const envSchema = z.object({
   MAX_FILE_SIZE_MB: z.coerce.number().positive().default(10),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+  // Number of proxies in front of the API whose X-Forwarded-For can be trusted for the client IP
+  // (rate limiting). 0 locally; 1 behind a Lambda Function URL or one load balancer.
+  TRUST_PROXY_HOPS: emptyAsUndefined(z.coerce.number().int().min(0).default(0)),
+  // How Gemini work (extraction, explanation) runs after the API has answered:
+  // "in-process" = in this Node process (local server), "lambda" = a separate async run of this
+  // Lambda function, because a Lambda is frozen as soon as it has answered.
+  BACKGROUND_JOBS: emptyAsUndefined(z.enum(['in-process', 'lambda']).default('in-process')),
+  // A job still "processing" after this long is reported as failed (the run crashed or timed out),
+  // so the user can try again instead of waiting forever.
+  JOB_STALE_AFTER_MS: emptyAsUndefined(z.coerce.number().int().positive().default(10 * 60 * 1000)),
   GEMINI_API_KEY: z.string().min(1, 'GEMINI_API_KEY is required (get one at https://aistudio.google.com/apikey)'),
   GEMINI_MODEL: emptyAsUndefined(z.string().min(1).default('gemini-flash-lite-latest')),
   GEMINI_API_BASE_URL: emptyAsUndefined(z.url().default('https://generativelanguage.googleapis.com/v1beta')),
@@ -94,6 +104,13 @@ export const config = Object.freeze({
   maxFileSizeBytes: Math.floor(env.MAX_FILE_SIZE_MB * BYTES_PER_MB),
   rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
   rateLimitMax: env.RATE_LIMIT_MAX,
+  trustProxyHops: env.TRUST_PROXY_HOPS,
+  backgroundJobs: Object.freeze({
+    mode: env.BACKGROUND_JOBS,
+    staleAfterMs: env.JOB_STALE_AFTER_MS,
+    // Set by the Lambda runtime; the function invokes itself by this name.
+    functionName: process.env.AWS_LAMBDA_FUNCTION_NAME,
+  }),
   gemini: Object.freeze({
     apiKey: env.GEMINI_API_KEY,
     model: env.GEMINI_MODEL,

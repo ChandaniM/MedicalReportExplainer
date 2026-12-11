@@ -4,12 +4,9 @@ import type { ExtractedReport, ReportData, ReportResult, UploadedReport } from '
 import { AppError } from '../utils/AppError.js';
 import { extractReportFile, readExtractedReport, writeExtractedReport } from './extraction.service.js';
 import { GeminiError } from './gemini/geminiClient.js';
+import { startBackgroundJob } from './jobs/backgroundJobs.js';
+import { JOB_KIND, markJobFinished, markJobProcessing, readJobStatus } from './jobs/jobStatus.js';
 import { reportFileExists, saveReportFile } from './storage.service.js';
-
-/**
- * Ids of reports whose extraction failed. Kept in memory for now (lost on restart).
- */
-const failedReportIds = new Set<string>();
 
 /**
  * Runs Gemini extraction in the background and logs whether the JSON was created.
@@ -18,9 +15,10 @@ const failedReportIds = new Set<string>();
  * @param fileKey - Storage key of the report file
  * @param report - Metadata of the stored report
  */
-async function extractInBackground(fileKey: string, report: UploadedReport): Promise<void> {
+export async function extractInBackground(fileKey: string, report: UploadedReport): Promise<void> {
   try {
     const { jsonPath, extracted } = await extractReportFile(fileKey, report);
+    await markJobFinished(report.id, JOB_KIND.EXTRACTION, REPORT_STATUS.DONE);
     console.log(
       JSON.stringify({
         level: 'info',
@@ -32,7 +30,7 @@ async function extractInBackground(fileKey: string, report: UploadedReport): Pro
       }),
     );
   } catch (err) {
-    failedReportIds.add(report.id);
+    await markJobFinished(report.id, JOB_KIND.EXTRACTION, REPORT_STATUS.FAILED).catch(() => undefined);
     console.error(
       JSON.stringify({
         level: 'error',
@@ -81,8 +79,14 @@ export async function saveReport(file: IncomingFile | undefined): Promise<Upload
     uploadedAt: new Date().toISOString(),
   };
 
-  // Not awaited on purpose: the client gets its answer now; Gemini finishes in the background.
-  void extractInBackground(key, report);
+  // The client gets its answer now; Gemini finishes in the background.
+  await markJobProcessing(id, JOB_KIND.EXTRACTION);
+  try {
+    await startBackgroundJob({ type: 'extract', fileKey: key, report }, () => extractInBackground(key, report));
+  } catch (err) {
+    await markJobFinished(id, JOB_KIND.EXTRACTION, REPORT_STATUS.FAILED);
+    console.error(JSON.stringify({ level: 'error', message: 'Could not start extraction', reportId: id, cause: err instanceof Error ? err.message : String(err) }));
+  }
   return report;
 }
 
@@ -95,7 +99,7 @@ export async function saveReport(file: IncomingFile | undefined): Promise<Upload
 export async function getReportResult(id: string): Promise<ReportResult> {
   const report = await readExtractedReport(id);
   if (report) return { id, status: REPORT_STATUS.DONE, report };
-  if (failedReportIds.has(id)) return { id, status: REPORT_STATUS.FAILED };
+  if ((await readJobStatus(id, JOB_KIND.EXTRACTION)) === REPORT_STATUS.FAILED) return { id, status: REPORT_STATUS.FAILED };
   if (await reportFileExists(id)) return { id, status: REPORT_STATUS.PROCESSING };
   throw new AppError(HTTP_STATUS.NOT_FOUND, ERROR_CODES.NOT_FOUND, 'Report not found');
 }
@@ -109,7 +113,7 @@ export async function getReportResult(id: string): Promise<ReportResult> {
 export async function getExtractedReportOrThrow(id: string): Promise<ExtractedReport> {
   const report = await readExtractedReport(id);
   if (report) return report;
-  if (failedReportIds.has(id) || (await reportFileExists(id))) {
+  if (await reportFileExists(id)) {
     throw new AppError(HTTP_STATUS.CONFLICT, ERROR_CODES.REPORT_NOT_READY, 'This report has not been read yet');
   }
   throw new AppError(HTTP_STATUS.NOT_FOUND, ERROR_CODES.NOT_FOUND, 'Report not found');

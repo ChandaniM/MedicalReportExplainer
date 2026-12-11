@@ -83,6 +83,11 @@ This is the part designed most carefully:
 | **Only age, sex and results are sent to the AI**, never the patient's name or id. | Health data should leave the server as little as possible. |
 | **Uploads are checked by file signature**, not only by extension. | A renamed file is rejected. |
 | **Food tips are labelled as general suggestions.** | They are the only text not taken from a medical source, so they are marked that way. |
+| **No diagnosis, in either direction.** The app never says "you have kidney stones", and never says "you don't have kidney stones", "your kidneys are fine" or "nothing to worry about". Code removes any such sentence, in English or Hindi. | Only a doctor can say whether someone has a condition, after looking at the whole person. |
+| **No medicines.** The app never names, doses or recommends a medicine, supplement or herbal remedy, and never says to start, stop or change one. Code removes any such sentence. | Choosing or changing a medicine is the doctor's decision. One wrong line could harm someone. |
+| **Critical values are flagged by code.** Results far outside the range (for example potassium above 6.2 mmol/L or haemoglobin below 7 g/dL) get an "Urgent" badge and a banner: contact a doctor today, call 112 or 108 if very unwell. They get no food or habit tips. | A dangerous result must never look like an ordinary "High". The limits are a draft for a doctor to approve. |
+| **Sensitive results are never sent to the AI.** HIV, hepatitis, syphilis, pregnancy, cancer-marker and genetic results get a calm, fixed note (for example, a reactive screening test always needs a confirmatory test) and a neutral "Talk to your doctor" label. Chat questions about them get a fixed reply. | These results can change a life and need a private conversation with a doctor. Sending less health data to the AI also follows the DPDP Act's data-minimisation principle. |
+| **Emergencies and self-harm get fixed replies, with no AI.** Chest pain or breathlessness gets 112 and 108; self-harm gets Tele-MANAS 14416. | In a crisis the reply must be instant and always the same. |
 
 ---
 

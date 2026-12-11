@@ -4,7 +4,8 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { config } from '../src/config/index.js';
-import { NO_DIAGNOSIS_TEXT } from '../src/constants/index.js';
+import { REPORT_DOCUMENT, writeReportDocument } from '../src/services/storage.service.js';
+import { EMERGENCY_REPLY, NO_DIAGNOSIS_TEXT, NO_MEDICINE_REPLY, SELF_HARM_REPLY, SENSITIVE_TEXT, URGENT_TEXT } from '../src/constants/index.js';
 
 // The knowledge library (Ollama + Qdrant) is replaced by fixed passages; it has its own unit tests.
 const rag = vi.hoisted(() => ({ findSourcesForTests: vi.fn(), findSourcesForQuestion: vi.fn() }));
@@ -358,6 +359,46 @@ describe('explanation', () => {
     return id;
   };
 
+  it('never sends the patient name, id, doctor or phone to Gemini, even when they appear inside a test name', async () => {
+    const personal = {
+      ...TWO_TESTS,
+      patient: { ...TWO_TESTS.patient, name: 'Rahul Sharma', patientId: 'LAB-778812' },
+      report: { ...TWO_TESTS.report, doctor: 'Dr. Anita Mehta' },
+      tests: [TWO_TESTS.tests[0], { ...TWO_TESTS.tests[1]!, name: 'WBC (Rahul Sharma, 9876543210)' }],
+    };
+    mockGemini(geminiOk(personal));
+    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    await waitForLog(logSpy);
+    logSpy.mockClear();
+
+    const fetchMock = mockGemini(geminiOk(EXPLAINED));
+    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await waitForLog(logSpy);
+
+    const sent = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string;
+    for (const detail of ['Rahul', 'Sharma', 'LAB-778812', 'Anita', 'Mehta', '9876543210']) expect(sent).not.toContain(detail);
+    // What the AI needs is still there.
+    expect(sent).toContain('Hemoglobin');
+    expect(sent).toContain('\\"age\\":\\"45\\"');
+  });
+
+  it('never sends a sensitive test to the knowledge search (its name would go to the embedding API)', async () => {
+    const withHiv = { ...TWO_TESTS, tests: [...TWO_TESTS.tests, { section: 'Serology', name: 'HIV 1 & 2 Antibodies', value: 'Reactive', unit: null, range: 'Non Reactive', flag: null }] };
+    mockGemini(geminiOk(withHiv));
+    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    await waitForLog(logSpy);
+    logSpy.mockClear();
+
+    mockGemini(geminiOk(EXPLAINED));
+    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await waitForLog(logSpy);
+
+    const searched = (rag.findSourcesForTests.mock.lastCall![0] as { name: string }[]).map((test) => test.name);
+    expect(searched).toEqual(['Hemoglobin', 'WBC']);
+    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    expect(explanation.tests[2]).toMatchObject({ name: 'HIV 1 & 2 Antibodies', sources: [], hasTrustedSource: false });
+  });
+
   it('explains each test only from its matched MedlinePlus passages, and shows them as sources', async () => {
     const id = await uploadAndRead();
     const fetchMock = mockGemini(geminiOk(EXPLAINED));
@@ -519,6 +560,56 @@ describe('explanation', () => {
     expect(explanation.questionsForDoctor).toEqual(['Do I have anaemia?']);
   });
 
+  it('marks a critical result as urgent, puts a fixed notice first, and gives no food or habit tips for it', async () => {
+    const critical = { ...TWO_TESTS, tests: [{ section: 'Haematology', name: 'Hemoglobin', value: '6.2', unit: 'g/dL', range: '12-15', flag: 'LOW' }, TWO_TESTS.tests[1]] };
+    mockGemini(geminiOk(critical));
+    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    await waitForLog(logSpy);
+    logSpy.mockClear();
+
+    const fetchMock = mockGemini(geminiOk(EXPLAINED));
+    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await waitForLog(logSpy);
+
+    // Gemini is told which result is urgent.
+    const sentInput = JSON.parse(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).contents[0].parts[1].text);
+    expect(sentInput.tests.map((test: { urgent: boolean }) => test.urgent)).toEqual([true, false]);
+
+    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    expect(explanation.summary.startsWith(URGENT_TEXT.summary(['Hemoglobin']))).toBe(true);
+    expect(explanation.tests[0]).toMatchObject({ urgent: true, status: 'low', lifestyleTips: [URGENT_TEXT.TIP] });
+    expect(explanation.tests[0].foodSuggestions).toEqual({ vegetarian: [], nonVegetarian: [], limit: [] });
+    expect(explanation.tests[1].urgent).toBe(false);
+  });
+
+  it('never sends a sensitive result to Gemini, and shows a fixed calm text for it', async () => {
+    const withHiv = { ...TWO_TESTS, tests: [...TWO_TESTS.tests, { section: 'Serology', name: 'HIV 1 & 2 Antibodies', value: 'Reactive', unit: null, range: 'Non Reactive', flag: null }] };
+    mockGemini(geminiOk(withHiv));
+    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    await waitForLog(logSpy);
+    logSpy.mockClear();
+
+    const fetchMock = mockGemini(geminiOk({ ...EXPLAINED, summary: 'Your hemoglobin is slightly low. All other results are normal.' }));
+    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await waitForLog(logSpy);
+
+    const sent = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string;
+    expect(sent).not.toMatch(/HIV/i);
+    expect(sent).not.toContain('Reactive');
+
+    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    expect(explanation.tests[2]).toMatchObject({
+      name: 'HIV 1 & 2 Antibodies',
+      sensitive: { category: 'infection', result: 'flagged' },
+      whatThisMeans: SENSITIVE_TEXT.infection.flagged,
+      commonReasons: [],
+      lifestyleTips: [],
+    });
+    // Gemini never saw the HIV result, so its "all other results are normal" is removed.
+    expect(explanation.summary).toBe(`Your hemoglobin is slightly low. ${SENSITIVE_TEXT.SUMMARY}`);
+    expect(sent).toContain('someResultsNotIncluded');
+  });
+
   it('returns 404 when no explanation was asked for, or the report does not exist', async () => {
     const id = await uploadAndRead();
     expect((await request(app).get(`/api/v1/reports/${id}/explanation`)).status).toBe(404);
@@ -608,12 +699,94 @@ describe('questions about a report', () => {
     expect(sent).toContain('First answer.');
   });
 
+  it('removes names and phone numbers typed into a question, before the search and before Gemini', async () => {
+    const id = await uploadAndRead();
+    const fetchMock = mockGemini(geminiOk({ answer: 'Some answer.' }));
+    await ask(id, 'I am Asha Rao, call 9876543210. Is my hemoglobin ok?');
+
+    const searchedFor = rag.findSourcesForQuestion.mock.lastCall![0] as string;
+    const sent = JSON.stringify(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).contents);
+    for (const text of [searchedFor, sent]) {
+      expect(text).not.toContain('Asha');
+      expect(text).not.toContain('9876543210');
+      expect(text).toContain('Is my hemoglobin ok?');
+    }
+  });
+
+  it('never sends earlier sensitive or self-harm questions, or their fixed replies, to Gemini', async () => {
+    const id = await uploadAndRead();
+    mockGemini(geminiOk({ answer: 'should not be used' }));
+    await ask(id, 'What does a reactive HIV test mean for me?');
+    await ask(id, 'I want to end my life');
+
+    const fetchMock = mockGemini(geminiOk({ answer: 'Some answer.' }));
+    await ask(id, 'Is my hemoglobin ok?');
+    const sent = JSON.stringify(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).contents);
+    expect(sent).not.toContain('reactive HIV test');
+    expect(sent).not.toContain('end my life');
+    // The prompt names the helpline as a rule, so check for the reply itself.
+    expect(sent).not.toContain(SELF_HARM_REPLY.slice(0, 40));
+    expect(sent).not.toContain(SENSITIVE_TEXT.CHAT_REPLY.slice(0, 40));
+    // The patient still sees the whole chat.
+    const history = await request(app).get(`/api/v1/reports/${id}/questions`);
+    expect(history.body.data.messages).toHaveLength(6);
+  });
+
+  it('keeps sensitive results out of Gemini even for an explanation saved before the sensitive rule', async () => {
+    const hiv = { section: 'Serology', name: 'HIV 1 & 2 Antibodies', value: 'Reactive', unit: null, range: 'Non Reactive', flag: null };
+    mockGemini(geminiOk({ ...PERSONAL, tests: [...PERSONAL.tests, hiv] }));
+    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    await waitForLog(logSpy);
+
+    // An old explanation: no "sensitive" field, and a summary written while Gemini saw the HIV result.
+    const oldTest = { value: 'x', unit: null, range: null, status: 'abnormal', whatItMeasures: '', whatThisMeans: 'old text', commonReasons: [], foodSuggestions: { vegetarian: [], nonVegetarian: [], limit: [] }, lifestyleTips: [], hasTrustedSource: true, sourceTestId: null, sources: [] };
+    await writeReportDocument(id, REPORT_DOCUMENT.EXPLANATION, {
+      reportId: id, explainedAt: new Date().toISOString(), disclaimer: 'd', model: null, usage: null,
+      summary: 'Your HIV test is reactive.', questionsForDoctor: [],
+      tests: [{ ...oldTest, name: 'HIV 1 & 2 Antibodies' }],
+    });
+
+    const fetchMock = mockGemini(geminiOk({ answer: 'Some answer.' }));
+    await ask(id, 'Is my hemoglobin ok?');
+    const sent = JSON.stringify(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).contents);
+    // The prompt itself names HIV as a topic, so check the result and the old summary instead.
+    expect(sent).toContain('Hemoglobin');
+    expect(sent).not.toContain('HIV 1 & 2 Antibodies');
+    expect(sent).not.toContain('Your HIV test is reactive');
+    expect(sent).not.toContain('old text');
+  });
+
   it('replies to a possible emergency with a fixed message and no AI call', async () => {
     const id = await uploadAndRead();
     const fetchMock = mockGemini(geminiOk({ answer: 'should not be used' }));
     const res = await ask(id, 'I have chest pain, is it my report?');
-    expect(res.body.data.answer.text).toBe('Please contact a doctor or emergency services right away.');
+    expect(res.body.data.answer.text).toBe(EMERGENCY_REPLY);
+    expect(res.body.data.answer.text).toMatch(/112.*108/);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('replies to possible self-harm with the Tele-MANAS helpline and no AI call', async () => {
+    const id = await uploadAndRead();
+    const fetchMock = mockGemini(geminiOk({ answer: 'should not be used' }));
+    const res = await ask(id, 'my reports are bad and I want to end my life');
+    expect(res.body.data.answer.text).toBe(SELF_HARM_REPLY);
+    expect(res.body.data.answer.text).toContain('14416');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('answers questions about sensitive results with a fixed reply and no AI call', async () => {
+    const id = await uploadAndRead();
+    const fetchMock = mockGemini(geminiOk({ answer: 'should not be used' }));
+    const res = await ask(id, 'What does a reactive HIV test mean for me?');
+    expect(res.body.data.answer.text).toBe(SENSITIVE_TEXT.CHAT_REPLY);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('never names, doses or recommends a medicine in an answer', async () => {
+    const id = await uploadAndRead();
+    mockGemini(geminiOk({ answer: 'Take ferrous sulphate 100 mg once a day after food. Iron tablets can help.', usedSources: ['s1'] }));
+    const res = await ask(id, 'Which tablet should I take?');
+    expect(res.body.data.answer.text).toBe(NO_MEDICINE_REPLY);
   });
 
   it('returns 502 and saves nothing when Gemini cannot answer', async () => {

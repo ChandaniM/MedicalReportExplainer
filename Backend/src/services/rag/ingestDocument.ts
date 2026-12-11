@@ -15,7 +15,7 @@ export interface IngestResult {
 /**
  * Splits one collected page into passages, embeds them with the current model, and stores them
  * in Qdrant, replacing the page's old passages. Skips the page when its content and model did
- * not change. Used by `npm run kb:ingest` and by the SQS ingest worker.
+ * not change. Used by `npm run kb:ingest` (the knowledge-setup container).
  * @param client - Qdrant client
  * @param doc - The cleaned MedlinePlus page
  * @param options - refresh: embed again even when unchanged

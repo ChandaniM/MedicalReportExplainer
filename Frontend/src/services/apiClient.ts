@@ -39,7 +39,8 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   const timer = setTimeout(() => controller.abort(), config.requestTimeoutMs);
 
   try {
-    const res = await fetch(`${config.apiBaseUrl}${path}`, { ...options, signal: controller.signal });
+    // credentials: send the httpOnly login cookie with every call.
+    const res = await fetch(`${config.apiBaseUrl}${path}`, { ...options, credentials: 'include', signal: controller.signal });
 
     let body: ApiEnvelope<T> = { success: false };
     try {

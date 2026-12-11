@@ -4,10 +4,12 @@ export const HTTP_STATUS = Object.freeze({
   CREATED: 201,
   ACCEPTED: 202,
   BAD_REQUEST: 400,
+  UNAUTHORIZED: 401,
   NOT_FOUND: 404,
   CONFLICT: 409,
   PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415,
+  TOO_MANY_REQUESTS: 429,
   INTERNAL_SERVER_ERROR: 500,
   BAD_GATEWAY: 502,
 });
@@ -24,6 +26,10 @@ export const ERROR_CODES = Object.freeze({
   QUESTION_IN_PROGRESS: 'QUESTION_IN_PROGRESS',
   AI_UNAVAILABLE: 'AI_UNAVAILABLE',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
+  UNAUTHORIZED: 'UNAUTHORIZED',
+  INVALID_LOGIN: 'INVALID_LOGIN',
+  EMAIL_TAKEN: 'EMAIL_TAKEN',
+  RATE_LIMITED: 'RATE_LIMITED',
 });
 
 /** API route prefixes and paths. */
@@ -31,6 +37,11 @@ export const API_PATHS = Object.freeze({
   PREFIX: '/api/v1',
   HEALTH: '/health',
   REPORTS: '/reports',
+  AUTH: '/auth',
+  SIGNUP: '/signup',
+  LOGIN: '/login',
+  LOGOUT: '/logout',
+  ME: '/me',
   UPLOAD: '/upload',
   REPORT_BY_ID: '/:id',
   EXPLAIN: '/:id/explain',
@@ -198,3 +209,22 @@ export const INVALID_FILE_TYPE_MESSAGE = 'Only PDF, JPG, or PNG files are allowe
 
 /** Maximum JSON body size for non-file requests. */
 export const JSON_BODY_LIMIT = '100kb';
+
+/** Login settings that are not environmental. */
+export const AUTH = Object.freeze({
+  /** Name of the httpOnly cookie that holds the login session. */
+  SESSION_COOKIE: 'mre_session',
+  PASSWORD_MIN: 8,
+  PASSWORD_MAX: 128,
+  EMAIL_MAX: 254,
+  /** Window of the sign-up / login rate limit. */
+  RATE_LIMIT_WINDOW_MS: 15 * 60 * 1000,
+});
+
+/** Messages for login errors. One message for a wrong email and a wrong password, so accounts cannot be guessed. */
+export const AUTH_MESSAGES = Object.freeze({
+  NOT_LOGGED_IN: 'Please log in.',
+  INVALID_LOGIN: 'Email or password is wrong.',
+  EMAIL_TAKEN: 'An account with this email already exists. Log in instead.',
+  TOO_MANY_ATTEMPTS: 'Too many attempts. Please wait a few minutes and try again.',
+});

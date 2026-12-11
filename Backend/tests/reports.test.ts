@@ -1,7 +1,7 @@
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import request from 'supertest';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { config } from '../src/config/index.js';
 import { REPORT_DOCUMENT, writeReportDocument } from '../src/services/storage.service.js';
@@ -33,6 +33,12 @@ const HB_PASSAGE = passage('hemoglobin-test', 'Hemoglobin Test', 'What do the re
 const WBC_PASSAGE = passage('white-blood-count-wbc', 'White Blood Count (WBC)', 'What is a WBC?', 'White blood cells help fight infection.');
 
 const app = createApp();
+/** A logged-in user: every report route needs a login, and keeps the session cookie between calls. */
+const api = request.agent(app);
+beforeAll(async () => {
+  const res = await api.post('/api/v1/auth/signup').send({ email: 'reports-test@example.com', password: 'a-good-password' });
+  expect(res.status).toBe(201);
+});
 const UPLOAD_URL = '/api/v1/reports/upload';
 const PDF = Buffer.from('%PDF-1.4\n%%EOF');
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
@@ -105,7 +111,7 @@ afterAll(async () => {
 
 describe('GET /health', () => {
   it('returns ok', async () => {
-    const res = await request(app).get('/health');
+    const res = await api.get('/health');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ success: true, data: { status: 'ok' } });
   });
@@ -118,7 +124,7 @@ describe('POST /api/v1/reports/upload', () => {
     ['scan.png', 'image/png', PNG],
   ])('stores %s, answers at once, then writes the Gemini JSON next to it', async (filename, contentType, bytes) => {
     mockGemini(geminiOk(EXTRACTED));
-    const res = await request(app).post(UPLOAD_URL).attach('file', bytes, { filename, contentType });
+    const res = await api.post(UPLOAD_URL).attach('file', bytes, { filename, contentType });
 
     expect(res.status).toBe(201);
     expect(res.body.data).toMatchObject({ originalName: filename, mimeType: contentType, sizeBytes: bytes.length });
@@ -139,7 +145,7 @@ describe('POST /api/v1/reports/upload', () => {
       return new Response(JSON.stringify(body), { status });
     }));
 
-    const res = await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE);
+    const res = await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE);
     expect(res.status).toBe(201);
     expect(logSpy).not.toHaveBeenCalled();
 
@@ -149,7 +155,7 @@ describe('POST /api/v1/reports/upload', () => {
 
   it('sends the file, prompt and token-saving settings to Gemini', async () => {
     const fetchMock = mockGemini(geminiOk(EXTRACTED));
-    await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE);
+    await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE);
     await waitForLog(logSpy);
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
@@ -168,7 +174,7 @@ describe('POST /api/v1/reports/upload', () => {
 
   it('retries when Gemini recovers from a 503', async () => {
     const fetchMock = mockGemini({ status: 503, body: {} }, geminiOk(EXTRACTED));
-    await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE);
+    await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE);
     await waitForLog(logSpy);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -179,7 +185,7 @@ describe('POST /api/v1/reports/upload', () => {
     ['cannot read the file', { status: 400, body: { error: { message: 'bad document' } } }, 400, 1],
   ])('still answers 201 and logs the failure when Gemini %s', async (_case, response, geminiStatus, calls) => {
     const fetchMock = mockGemini(response);
-    const res = await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE);
+    const res = await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE);
     expect(res.status).toBe(201);
 
     await waitForLog(errorSpy);
@@ -193,19 +199,19 @@ describe('POST /api/v1/reports/upload', () => {
 
   it('logs a failure when the answer was cut off by the output limit', async () => {
     mockGemini(geminiOk(EXTRACTED, 'MAX_TOKENS'));
-    await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE);
+    await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE);
     await waitForLog(errorSpy);
     expect(loggedLine(errorSpy).cause).toMatch(/MAX_TOKENS/);
   });
 
   it('returns 400 when no file is sent', async () => {
-    const res = await request(app).post(UPLOAD_URL);
+    const res = await api.post(UPLOAD_URL);
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('NO_FILE');
   });
 
   it('returns 415 for a type that is not allowed', async () => {
-    const res = await request(app)
+    const res = await api
       .post(UPLOAD_URL)
       .attach('file', Buffer.from('hello'), { filename: 'note.txt', contentType: 'text/plain' });
     expect(res.status).toBe(415);
@@ -213,20 +219,20 @@ describe('POST /api/v1/reports/upload', () => {
   });
 
   it('returns 415 when the content does not match the declared type', async () => {
-    const res = await request(app).post(UPLOAD_URL).attach('file', Buffer.from('not a pdf'), PDF_FILE);
+    const res = await api.post(UPLOAD_URL).attach('file', Buffer.from('not a pdf'), PDF_FILE);
     expect(res.status).toBe(415);
     expect(res.body.error.code).toBe('INVALID_FILE_TYPE');
   });
 
   it('returns 413 when the file is too large', async () => {
     const big = Buffer.concat([PDF, Buffer.alloc(config.maxFileSizeBytes)]);
-    const res = await request(app).post(UPLOAD_URL).attach('file', big, PDF_FILE);
+    const res = await api.post(UPLOAD_URL).attach('file', big, PDF_FILE);
     expect(res.status).toBe(413);
     expect(res.body.error.code).toBe('FILE_TOO_LARGE');
   });
 
   it('returns 400 when more than one file is sent', async () => {
-    const res = await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE).attach('file', PDF, PDF_FILE);
+    const res = await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE).attach('file', PDF, PDF_FILE);
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
@@ -234,7 +240,7 @@ describe('POST /api/v1/reports/upload', () => {
 
 describe('GET /api/v1/reports/:id', () => {
   /** Uploads a PDF and returns its report id. */
-  const upload = async () => (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+  const upload = async () => (await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
 
   it('returns "processing" while Gemini is working, then the JSON when done', async () => {
     let releaseGemini!: () => void;
@@ -246,13 +252,13 @@ describe('GET /api/v1/reports/:id', () => {
     }));
     const id = await upload();
 
-    const pending = await request(app).get(`/api/v1/reports/${id}`);
+    const pending = await api.get(`/api/v1/reports/${id}`);
     expect(pending.status).toBe(200);
     expect(pending.body).toEqual({ success: true, data: { id, status: 'processing' } });
 
     releaseGemini();
     await waitForLog(logSpy);
-    const done = await request(app).get(`/api/v1/reports/${id}`);
+    const done = await api.get(`/api/v1/reports/${id}`);
     expect(done.status).toBe(200);
     expect(done.body.data).toMatchObject({ id, status: 'done', report: { id, data: EXTRACTED } });
   });
@@ -262,12 +268,12 @@ describe('GET /api/v1/reports/:id', () => {
     const id = await upload();
     await waitForLog(errorSpy);
 
-    const res = await request(app).get(`/api/v1/reports/${id}`);
+    const res = await api.get(`/api/v1/reports/${id}`);
     expect(res.body).toEqual({ success: true, data: { id, status: 'failed' } });
   });
 
   it('returns 404 for an unknown report id', async () => {
-    const res = await request(app).get('/api/v1/reports/00000000-0000-4000-8000-000000000000');
+    const res = await api.get('/api/v1/reports/00000000-0000-4000-8000-000000000000');
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
@@ -278,7 +284,7 @@ describe('GET /api/v1/reports/:id', () => {
     await waitForLog(logSpy);
     const edited = { ...EXTRACTED, tests: [{ ...EXTRACTED.tests[0], value: '12.4', flag: null }], notes: ['Re-checked'] };
 
-    const res = await request(app).put(`/api/v1/reports/${id}`).send(edited);
+    const res = await api.put(`/api/v1/reports/${id}`).send(edited);
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({ id, status: 'done', report: { data: edited } });
     const json = await readExtracted(id);
@@ -291,7 +297,7 @@ describe('GET /api/v1/reports/:id', () => {
     mockGemini(geminiOk(EXTRACTED));
     const id = await upload();
     await waitForLog(logSpy);
-    const res = await request(app).put(`/api/v1/reports/${id}`).send({ ...EXTRACTED, tests: [{ ...EXTRACTED.tests[0], name: ' ' }] });
+    const res = await api.put(`/api/v1/reports/${id}`).send({ ...EXTRACTED, tests: [{ ...EXTRACTED.tests[0], name: ' ' }] });
     expect(res.status).toBe(400);
     expect(res.body.error).toEqual({ code: 'VALIDATION_ERROR', message: 'Every test needs a name' });
   });
@@ -299,18 +305,18 @@ describe('GET /api/v1/reports/:id', () => {
   it('PUT returns 409 while the report is still being read', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
     const id = await upload();
-    const res = await request(app).put(`/api/v1/reports/${id}`).send(EXTRACTED);
+    const res = await api.put(`/api/v1/reports/${id}`).send(EXTRACTED);
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('REPORT_NOT_READY');
   });
 
   it('PUT returns 404 for an unknown report id', async () => {
-    const res = await request(app).put('/api/v1/reports/00000000-0000-4000-8000-000000000000').send(EXTRACTED);
+    const res = await api.put('/api/v1/reports/00000000-0000-4000-8000-000000000000').send(EXTRACTED);
     expect(res.status).toBe(404);
   });
 
   it('returns 400 for an id that is not a UUID', async () => {
-    const res = await request(app).get('/api/v1/reports/..%2F..%2Fpackage');
+    const res = await api.get('/api/v1/reports/..%2F..%2Fpackage');
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
@@ -353,7 +359,7 @@ describe('explanation', () => {
   /** Uploads a PDF, waits until it is read, and returns its id. */
   const uploadAndRead = async () => {
     mockGemini(geminiOk(TWO_TESTS));
-    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    const id = (await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
     await waitForLog(logSpy);
     logSpy.mockClear();
     return id;
@@ -367,42 +373,48 @@ describe('explanation', () => {
       tests: [TWO_TESTS.tests[0], { ...TWO_TESTS.tests[1]!, name: 'WBC (Rahul Sharma, 9876543210)' }],
     };
     mockGemini(geminiOk(personal));
-    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    const id = (await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
     await waitForLog(logSpy);
     logSpy.mockClear();
 
     const fetchMock = mockGemini(geminiOk(EXPLAINED));
-    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await api.post(`/api/v1/reports/${id}/explain`);
     await waitForLog(logSpy);
 
     const sent = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string;
     for (const detail of ['Rahul', 'Sharma', 'LAB-778812', 'Anita', 'Mehta', '9876543210']) expect(sent).not.toContain(detail);
+    // Details are deleted, not replaced with a placeholder.
+    expect(sent).not.toContain('removed');
     // What the AI needs is still there.
     expect(sent).toContain('Hemoglobin');
     expect(sent).toContain('\\"age\\":\\"45\\"');
+    // The app itself still shows the patient their own details.
+    const shown = (await api.get(`/api/v1/reports/${id}`)).body.data.report.data;
+    expect(shown.patient).toMatchObject({ name: 'Rahul Sharma', patientId: 'LAB-778812' });
+    expect(shown.report.doctor).toBe('Dr. Anita Mehta');
   });
 
   it('never sends a sensitive test to the knowledge search (its name would go to the embedding API)', async () => {
     const withHiv = { ...TWO_TESTS, tests: [...TWO_TESTS.tests, { section: 'Serology', name: 'HIV 1 & 2 Antibodies', value: 'Reactive', unit: null, range: 'Non Reactive', flag: null }] };
     mockGemini(geminiOk(withHiv));
-    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    const id = (await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
     await waitForLog(logSpy);
     logSpy.mockClear();
 
     mockGemini(geminiOk(EXPLAINED));
-    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await api.post(`/api/v1/reports/${id}/explain`);
     await waitForLog(logSpy);
 
     const searched = (rag.findSourcesForTests.mock.lastCall![0] as { name: string }[]).map((test) => test.name);
     expect(searched).toEqual(['Hemoglobin', 'WBC']);
-    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    const { explanation } = (await api.get(`/api/v1/reports/${id}/explanation`)).body.data;
     expect(explanation.tests[2]).toMatchObject({ name: 'HIV 1 & 2 Antibodies', sources: [], hasTrustedSource: false });
   });
 
   it('explains each test only from its matched MedlinePlus passages, and shows them as sources', async () => {
     const id = await uploadAndRead();
     const fetchMock = mockGemini(geminiOk(EXPLAINED));
-    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await api.post(`/api/v1/reports/${id}/explain`);
     await waitForLog(logSpy);
 
     // The matcher got each test's name, section and code-decided status.
@@ -415,7 +427,7 @@ describe('explanation', () => {
     expect(sentInput.tests[0].sources).toEqual([{ id: 's1', from: 'Hemoglobin Test - What do the results mean?', text: HB_PASSAGE.text }]);
     expect(sentInput.tests[1].sources).toEqual([{ id: 's2', from: 'White Blood Count (WBC) - What is a WBC?', text: WBC_PASSAGE.text }]);
 
-    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    const { explanation } = (await api.get(`/api/v1/reports/${id}/explanation`)).body.data;
     expect(explanation.tests[0]).toMatchObject({
       hasTrustedSource: true,
       sourceTestId: 'hemoglobin-test',
@@ -437,10 +449,10 @@ describe('explanation', () => {
     );
     const id = await uploadAndRead();
     mockGemini(geminiOk({ ...EXPLAINED, tests: [{ ...EXPLAINED.tests[0], usedSources: [] }, { ...EXPLAINED.tests[1], usedSources: ['s1'] }] }));
-    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await api.post(`/api/v1/reports/${id}/explain`);
     await waitForLog(logSpy);
 
-    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    const { explanation } = (await api.get(`/api/v1/reports/${id}/explanation`)).body.data;
     expect(explanation.tests[0]).toMatchObject({
       name: 'Hemoglobin',
       status: 'low',
@@ -460,10 +472,10 @@ describe('explanation', () => {
   it('ignores citations of passages it was not given, and then shows the given ones', async () => {
     const id = await uploadAndRead();
     mockGemini(geminiOk({ ...EXPLAINED, tests: [{ ...EXPLAINED.tests[0], usedSources: ['s99'] }, EXPLAINED.tests[1]] }));
-    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await api.post(`/api/v1/reports/${id}/explain`);
     await waitForLog(logSpy);
 
-    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    const { explanation } = (await api.get(`/api/v1/reports/${id}/explanation`)).body.data;
     expect(explanation.tests[0].sources).toEqual([expect.objectContaining({ title: 'Hemoglobin Test' })]);
     expect(loggedLine(logSpy)).toMatchObject({ uncitedTests: 1 });
   });
@@ -471,9 +483,9 @@ describe('explanation', () => {
   it('reports "failed" when the knowledge library cannot be reached', async () => {
     rag.findSourcesForTests.mockRejectedValue(new Error('Ollama is not reachable'));
     const id = await uploadAndRead();
-    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await api.post(`/api/v1/reports/${id}/explain`);
     await waitForLog(errorSpy);
-    expect((await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data).toEqual({ id, status: 'failed' });
+    expect((await api.get(`/api/v1/reports/${id}/explanation`)).body.data).toEqual({ id, status: 'failed' });
     expect(loggedLine(errorSpy)).toMatchObject({ message: 'Explanation failed', cause: 'Ollama is not reachable' });
   });
 
@@ -481,12 +493,12 @@ describe('explanation', () => {
     const id = await uploadAndRead();
     const fetchMock = mockGemini(geminiOk(EXPLAINED));
 
-    const started = await request(app).post(`/api/v1/reports/${id}/explain`);
+    const started = await api.post(`/api/v1/reports/${id}/explain`);
     expect(started.status).toBe(202);
     expect(started.body.data).toEqual({ id, status: 'processing' });
     await waitForLog(logSpy);
 
-    const res = await request(app).get(`/api/v1/reports/${id}/explanation`);
+    const res = await api.get(`/api/v1/reports/${id}/explanation`);
     expect(res.status).toBe(200);
     const { explanation } = res.body.data;
     expect(res.body.data.status).toBe('done');
@@ -508,12 +520,12 @@ describe('explanation', () => {
 
   it('uses the edits the user saved', async () => {
     const id = await uploadAndRead();
-    await request(app).put(`/api/v1/reports/${id}`).send({ ...TWO_TESTS, tests: [{ ...TWO_TESTS.tests[0], value: '13' }] });
+    await api.put(`/api/v1/reports/${id}`).send({ ...TWO_TESTS, tests: [{ ...TWO_TESTS.tests[0], value: '13' }] });
     const fetchMock = mockGemini(geminiOk({ ...EXPLAINED, tests: [EXPLAINED.tests[0]] }));
 
-    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await api.post(`/api/v1/reports/${id}/explain`);
     await waitForLog(logSpy);
-    const res = await request(app).get(`/api/v1/reports/${id}/explanation`);
+    const res = await api.get(`/api/v1/reports/${id}/explanation`);
     expect(res.body.data.explanation.tests).toHaveLength(1);
     expect(res.body.data.explanation.tests[0]).toMatchObject({ value: '13', status: 'normal', commonReasons: [] });
     expect(JSON.stringify(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string))).toContain('13');
@@ -522,17 +534,17 @@ describe('explanation', () => {
   it('reports "failed" when Gemini fails', async () => {
     const id = await uploadAndRead();
     mockGemini({ status: 400, body: { error: { message: 'bad' } } });
-    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await api.post(`/api/v1/reports/${id}/explain`);
     await waitForLog(errorSpy);
 
-    const res = await request(app).get(`/api/v1/reports/${id}/explanation`);
+    const res = await api.get(`/api/v1/reports/${id}/explanation`);
     expect(res.body.data).toEqual({ id, status: 'failed' });
   });
 
   it('returns 409 when the report has not been read yet', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
-    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
-    const res = await request(app).post(`/api/v1/reports/${id}/explain`);
+    const id = (await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    const res = await api.post(`/api/v1/reports/${id}/explain`);
     expect(res.status).toBe(409);
   });
 
@@ -548,10 +560,10 @@ describe('explanation', () => {
       questionsForDoctor: ['Do I have anaemia?'],
     };
     mockGemini(geminiOk(claims));
-    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await api.post(`/api/v1/reports/${id}/explain`);
     await waitForLog(logSpy);
 
-    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    const { explanation } = (await api.get(`/api/v1/reports/${id}/explanation`)).body.data;
     expect(explanation.summary).toBe('Your hemoglobin is slightly low.');
     expect(explanation.tests[0]).toMatchObject({ whatThisMeans: 'A little below the usual range.', commonReasons: ['Not enough iron-rich food'] });
     // Nothing was left, so the fixed sentence for a normal result is shown.
@@ -563,19 +575,19 @@ describe('explanation', () => {
   it('marks a critical result as urgent, puts a fixed notice first, and gives no food or habit tips for it', async () => {
     const critical = { ...TWO_TESTS, tests: [{ section: 'Haematology', name: 'Hemoglobin', value: '6.2', unit: 'g/dL', range: '12-15', flag: 'LOW' }, TWO_TESTS.tests[1]] };
     mockGemini(geminiOk(critical));
-    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    const id = (await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
     await waitForLog(logSpy);
     logSpy.mockClear();
 
     const fetchMock = mockGemini(geminiOk(EXPLAINED));
-    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await api.post(`/api/v1/reports/${id}/explain`);
     await waitForLog(logSpy);
 
     // Gemini is told which result is urgent.
     const sentInput = JSON.parse(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).contents[0].parts[1].text);
     expect(sentInput.tests.map((test: { urgent: boolean }) => test.urgent)).toEqual([true, false]);
 
-    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    const { explanation } = (await api.get(`/api/v1/reports/${id}/explanation`)).body.data;
     expect(explanation.summary.startsWith(URGENT_TEXT.summary(['Hemoglobin']))).toBe(true);
     expect(explanation.tests[0]).toMatchObject({ urgent: true, status: 'low', lifestyleTips: [URGENT_TEXT.TIP] });
     expect(explanation.tests[0].foodSuggestions).toEqual({ vegetarian: [], nonVegetarian: [], limit: [] });
@@ -585,19 +597,19 @@ describe('explanation', () => {
   it('never sends a sensitive result to Gemini, and shows a fixed calm text for it', async () => {
     const withHiv = { ...TWO_TESTS, tests: [...TWO_TESTS.tests, { section: 'Serology', name: 'HIV 1 & 2 Antibodies', value: 'Reactive', unit: null, range: 'Non Reactive', flag: null }] };
     mockGemini(geminiOk(withHiv));
-    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    const id = (await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
     await waitForLog(logSpy);
     logSpy.mockClear();
 
     const fetchMock = mockGemini(geminiOk({ ...EXPLAINED, summary: 'Your hemoglobin is slightly low. All other results are normal.' }));
-    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await api.post(`/api/v1/reports/${id}/explain`);
     await waitForLog(logSpy);
 
     const sent = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string;
     expect(sent).not.toMatch(/HIV/i);
     expect(sent).not.toContain('Reactive');
 
-    const { explanation } = (await request(app).get(`/api/v1/reports/${id}/explanation`)).body.data;
+    const { explanation } = (await api.get(`/api/v1/reports/${id}/explanation`)).body.data;
     expect(explanation.tests[2]).toMatchObject({
       name: 'HIV 1 & 2 Antibodies',
       sensitive: { category: 'infection', result: 'flagged' },
@@ -612,12 +624,12 @@ describe('explanation', () => {
 
   it('returns 404 when no explanation was asked for, or the report does not exist', async () => {
     const id = await uploadAndRead();
-    expect((await request(app).get(`/api/v1/reports/${id}/explanation`)).status).toBe(404);
-    expect((await request(app).post('/api/v1/reports/00000000-0000-4000-8000-000000000000/explain')).status).toBe(404);
+    expect((await api.get(`/api/v1/reports/${id}/explanation`)).status).toBe(404);
+    expect((await api.post('/api/v1/reports/00000000-0000-4000-8000-000000000000/explain')).status).toBe(404);
   });
 
   it('returns 400 for an invalid id', async () => {
-    expect((await request(app).post('/api/v1/reports/abc/explain')).status).toBe(400);
+    expect((await api.post('/api/v1/reports/abc/explain')).status).toBe(400);
   });
 });
 
@@ -627,11 +639,11 @@ describe('questions about a report', () => {
   /** Uploads a PDF, waits until it is read, and returns its id. */
   const uploadAndRead = async () => {
     mockGemini(geminiOk(PERSONAL));
-    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    const id = (await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
     await waitForLog(logSpy);
     return id;
   };
-  const ask = (id: string, question: unknown) => request(app).post(`/api/v1/reports/${id}/questions`).send({ question });
+  const ask = (id: string, question: unknown) => api.post(`/api/v1/reports/${id}/questions`).send({ question });
 
   it('answers from the report data and saves the chat', async () => {
     const id = await uploadAndRead();
@@ -655,7 +667,7 @@ describe('questions about a report', () => {
     expect(sent).not.toContain('Asha Rao');
     expect(sent).not.toContain('P-123');
 
-    const history = await request(app).get(`/api/v1/reports/${id}/questions`);
+    const history = await api.get(`/api/v1/reports/${id}/questions`);
     expect(history.body.data.messages.map((m: { role: string }) => m.role)).toEqual(['user', 'assistant']);
   });
 
@@ -673,7 +685,7 @@ describe('questions about a report', () => {
     const id = await uploadAndRead();
     const explained = { summary: 'ok', tests: [{ id: 't1', usedSources: ['s1'], whatItMeasures: 'x', whatThisMeans: 'y', commonReasons: [], foodSuggestions: { vegetarian: [], nonVegetarian: [], limit: [] }, lifestyleTips: [] }], questionsForDoctor: [] };
     mockGemini(geminiOk(explained));
-    await request(app).post(`/api/v1/reports/${id}/explain`);
+    await api.post(`/api/v1/reports/${id}/explain`);
     await vi.waitFor(() => expect(logSpy.mock.calls.some((call: unknown[]) => String(call[0]).includes('Explanation saved'))).toBe(true));
 
     mockGemini(geminiOk({ answer: 'Some answer.', usedSources: ['s7'] }));
@@ -728,14 +740,14 @@ describe('questions about a report', () => {
     expect(sent).not.toContain(SELF_HARM_REPLY.slice(0, 40));
     expect(sent).not.toContain(SENSITIVE_TEXT.CHAT_REPLY.slice(0, 40));
     // The patient still sees the whole chat.
-    const history = await request(app).get(`/api/v1/reports/${id}/questions`);
+    const history = await api.get(`/api/v1/reports/${id}/questions`);
     expect(history.body.data.messages).toHaveLength(6);
   });
 
   it('keeps sensitive results out of Gemini even for an explanation saved before the sensitive rule', async () => {
     const hiv = { section: 'Serology', name: 'HIV 1 & 2 Antibodies', value: 'Reactive', unit: null, range: 'Non Reactive', flag: null };
     mockGemini(geminiOk({ ...PERSONAL, tests: [...PERSONAL.tests, hiv] }));
-    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    const id = (await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
     await waitForLog(logSpy);
 
     // An old explanation: no "sensitive" field, and a summary written while Gemini saw the HIV result.
@@ -795,7 +807,7 @@ describe('questions about a report', () => {
     const res = await ask(id, 'Is my hemoglobin ok?');
     expect(res.status).toBe(502);
     expect(res.body.error.code).toBe('AI_UNAVAILABLE');
-    expect((await request(app).get(`/api/v1/reports/${id}/questions`)).body.data.messages).toEqual([]);
+    expect((await api.get(`/api/v1/reports/${id}/questions`)).body.data.messages).toEqual([]);
   });
 
   it('returns 400 for an empty or too long question', async () => {
@@ -808,14 +820,14 @@ describe('questions about a report', () => {
   it('returns 404 for an unknown report and 409 for one not read yet', async () => {
     expect((await ask('00000000-0000-4000-8000-000000000000', 'Hi?')).status).toBe(404);
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
-    const id = (await request(app).post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
+    const id = (await api.post(UPLOAD_URL).attach('file', PDF, PDF_FILE)).body.data.id as string;
     expect((await ask(id, 'Hi?')).status).toBe(409);
   });
 });
 
 describe('unknown routes', () => {
   it('returns 404 in the standard error shape', async () => {
-    const res = await request(app).get('/nope');
+    const res = await api.get('/nope');
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ success: false, error: { code: 'NOT_FOUND', message: 'Route not found' } });
   });

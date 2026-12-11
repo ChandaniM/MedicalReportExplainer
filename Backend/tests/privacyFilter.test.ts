@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectPersonalValues, purifyForAi, REMOVED_MARK, scrubText } from '../src/services/rules/privacyFilter.js';
+import { collectPersonalValues, purifyForAi, scrubText } from '../src/services/rules/privacyFilter.js';
 import type { ReportData } from '../src/types/report.js';
 
 const DATA: ReportData = {
@@ -26,22 +26,48 @@ describe('privacy filter', () => {
     expect(cleaned).toEqual({ report: { lab: 'City Lab' }, extra: {} });
   });
 
-  it('removes the patient name, its parts, the patient id and the doctor name inside text', () => {
-    const text = 'Rahul Sharma asks about LAB-778812. Is Rahul ok? Dr. Anita Mehta referred him; sharma family.';
-    expect(scrubText(text, PERSONAL)).toBe(
-      `${REMOVED_MARK} ${REMOVED_MARK} asks about ${REMOVED_MARK}. Is ${REMOVED_MARK} ok? ${REMOVED_MARK} referred him; ${REMOVED_MARK} family.`,
-    );
+  it('removes a key, or a list item, whose whole value is personal, with no placeholder left', () => {
+    const cleaned = purifyForAi({ referral: 'Rahul Sharma', contactLine: '9876543210', notes: ['Rahul Sharma', 'Fasting sample'] }, PERSONAL);
+    expect(cleaned).toEqual({ notes: ['Fasting sample'] });
+    expect(JSON.stringify(cleaned)).not.toContain('removed');
   });
 
-  it('removes phone numbers, emails and Aadhaar numbers inside text', () => {
+  it('deletes the patient name, its parts, the patient id and the doctor name inside text, with nothing in their place', () => {
+    const text = 'Rahul Sharma asks about LAB-778812. Is Rahul ok? Dr. Anita Mehta referred him; sharma family.';
+    expect(scrubText(text, PERSONAL)).toBe('asks about. Is ok? referred him; family.');
+    expect(scrubText('WBC (Rahul Sharma, 9876543210)', PERSONAL)).toBe('WBC');
+  });
+
+  it('deletes phone numbers, emails and Aadhaar numbers inside text', () => {
     expect(scrubText('Call me on 98765 43210 or +91-9876543210, mail rahul.s@gmail.com, Aadhaar 1234 5678 9012.')).toBe(
-      `Call me on ${REMOVED_MARK} or ${REMOVED_MARK}, mail ${REMOVED_MARK}, Aadhaar ${REMOVED_MARK}.`,
+      'Call me on or, mail, Aadhaar.',
     );
-    expect(scrubText('My number is 9876543210.')).toBe(`My number is ${REMOVED_MARK}.`);
+    expect(scrubText('My number is 9876543210.')).toBe('My number is.');
+  });
+
+  it('never changes a result, even when it equals a short patient id (T-020)', () => {
+    const data: ReportData = { ...DATA, patient: { ...DATA.patient, patientId: '250', age: '45' } };
+    const tests = [{ section: null, name: 'Total Cholesterol', value: '250', unit: 'mg/dL', range: '< 250', flag: null }];
+    const cleaned = purifyForAi({ patient: data.patient, tests }, collectPersonalValues(data));
+    expect(cleaned.tests).toEqual(tests);
+    // Even a long id never changes a result field.
+    const longId = collectPersonalValues({ ...DATA, patient: { ...DATA.patient, patientId: '11.2' } });
+    expect(purifyForAi({ tests: DATA.tests }, longId).tests).toEqual(DATA.tests);
+  });
+
+  it('never changes age and sex, even when the patient id is the same text', () => {
+    const data: ReportData = { ...DATA, patient: { ...DATA.patient, patientId: 'M450', age: 'M450' } };
+    expect(purifyForAi({ patient: data.patient }, collectPersonalValues(data)).patient).toEqual({ age: 'M450', sex: 'M' });
+  });
+
+  it('only removes a patient id from free text when it has 4+ characters or a letter', () => {
+    expect(collectPersonalValues({ ...DATA, patient: { ...DATA.patient, patientId: '250' } })).not.toContain('250');
+    expect(collectPersonalValues({ ...DATA, patient: { ...DATA.patient, patientId: '2501' } })).toContain('2501');
+    expect(collectPersonalValues({ ...DATA, patient: { ...DATA.patient, patientId: 'P7' } })).toContain('P7');
   });
 
   it.each(['1,50,000', '150000 - 450000', '6.9 mmol/L', '11.2', '4 - 10 thou/uL', '12/11/2026', 'Hemoglobin (Hb)'])(
-    'never changes a lab value or range: %s',
+    'never changes a text with nothing personal in it: %s',
     (value) => {
       expect(scrubText(value, PERSONAL)).toBe(value);
     },
@@ -50,7 +76,7 @@ describe('privacy filter', () => {
   it('does not remove a short name part or a name inside another word', () => {
     const values = collectPersonalValues({ ...DATA, patient: { ...DATA.patient, name: 'Ram Li' } });
     expect(values).not.toContain('Li');
-    expect(scrubText('Ramp up walking. Ram should rest.', values)).toBe(`Ramp up walking. ${REMOVED_MARK} should rest.`);
+    expect(scrubText('Ramp up walking. Ram should rest.', values)).toBe('Ramp up walking. should rest.');
   });
 
   it('does not change the original object', () => {

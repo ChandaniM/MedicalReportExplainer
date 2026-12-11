@@ -3,6 +3,8 @@ import type { ObjectStore } from './objectStore.js';
 
 /** HTTP status S3 answers for a missing object. */
 const NOT_FOUND_STATUS = 404;
+/** Statuses S3 answers when a conditional write finds the key already taken. */
+const ALREADY_EXISTS_STATUSES = new Set([409, 412]);
 
 /** Settings for the S3 bucket (LocalStack or real AWS). */
 export interface S3StoreOptions {
@@ -43,6 +45,16 @@ export function createS3Store(options: S3StoreOptions): ObjectStore {
     async put(key, body, contentType) {
       await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType }));
       return `s3://${bucket}/${key}`;
+    },
+    async create(key, body, contentType) {
+      try {
+        // IfNoneMatch "*" makes S3 refuse the write when the key already exists.
+        await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType, IfNoneMatch: '*' }));
+        return true;
+      } catch (err) {
+        if (err instanceof S3ServiceException && ALREADY_EXISTS_STATUSES.has(err.$metadata.httpStatusCode ?? 0)) return false;
+        throw err;
+      }
     },
     async get(key) {
       try {

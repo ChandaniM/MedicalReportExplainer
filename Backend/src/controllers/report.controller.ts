@@ -11,7 +11,8 @@ import { parseReportId, reportDataSchema } from '../validators/report.validator.
  */
 export async function uploadReport(req: Request, res: Response): Promise<void> {
   const file = req.file && { originalName: req.file.originalname, mimeType: req.file.mimetype, buffer: req.file.buffer };
-  const report = await saveReport(file);
+  // requireAuth runs before this route, so the user is always set here.
+  const report = await saveReport(file, req.user!.id);
   res.status(HTTP_STATUS.CREATED).json({ success: true, data: report });
 }
 

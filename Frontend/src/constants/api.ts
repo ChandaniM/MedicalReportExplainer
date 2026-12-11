@@ -5,6 +5,10 @@ export const API_ENDPOINTS = Object.freeze({
   EXPLAIN: (id: string) => `/reports/${encodeURIComponent(id)}/explain`,
   EXPLANATION: (id: string) => `/reports/${encodeURIComponent(id)}/explanation`,
   QUESTIONS: (id: string) => `/reports/${encodeURIComponent(id)}/questions`,
+  SIGNUP: '/auth/signup',
+  LOGIN: '/auth/login',
+  LOGOUT: '/auth/logout',
+  ME: '/auth/me',
 });
 
 /** Where a report is in the extraction process. Mirrors the backend REPORT_STATUS. */
@@ -18,6 +22,7 @@ export const REPORT_STATUS = Object.freeze({
 export const REPORT_QUERY_KEY = 'report';
 export const EXPLANATION_QUERY_KEY = 'explanation';
 export const CHAT_QUERY_KEY = 'chat';
+export const AUTH_QUERY_KEY = 'auth';
 
 /** Who wrote a chat message. Mirrors the backend CHAT_ROLE. */
 export const CHAT_ROLE = Object.freeze({ USER: 'user', ASSISTANT: 'assistant' } as const);
@@ -64,6 +69,13 @@ export const ACCEPTED_FILE_TYPES = Object.freeze({
 export const ACCEPT_ATTRIBUTE = Object.entries(ACCEPTED_FILE_TYPES)
   .flatMap(([mime, exts]) => [mime, ...exts])
   .join(',');
+
+/** HTTP status the backend answers when the user is not logged in (or the session expired). */
+export const HTTP_UNAUTHORIZED = 401;
+
+/** Password length the backend accepts. Mirrors the backend AUTH.PASSWORD_MIN / PASSWORD_MAX. */
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 128;
 
 /** Error code used when the request never got a server response. */
 export const NETWORK_ERROR_CODE = 'NETWORK_ERROR';

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "85ef2308-fbd1-4fb2-b639-5fe533227e64",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/chandanim/Development/Project/medicalReportExplainer/.archify/architecture-medical-report-explainer-20261211-222041/candidate.json",
+  "output": "/Users/chandanim/Development/Project/medicalReportExplainer/.archify/architecture-medical-report-explainer-20261211-222041/medical-report-explainer.html",
+  "specification": {
+    "sha256": "1f959308a697def7ab53e1e2e87ad9beea1109784e486e1377e6bf39ac525d2e",
+    "bytes": 6724
+  },
+  "artifact": {
+    "sha256": "460f9aa9c8c2939834146240a7403deaaf994fe1691e71654e47a854ce1bbf5a",
+    "bytes": 965897
+  }
+}

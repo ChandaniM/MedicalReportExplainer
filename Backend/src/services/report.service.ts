@@ -4,9 +4,9 @@ import type { ExtractedReport, ReportData, ReportResult, UploadedReport } from '
 import { AppError } from '../utils/AppError.js';
 import { extractReportFile, readExtractedReport, writeExtractedReport } from './extraction.service.js';
 import { GeminiError } from './gemini/geminiClient.js';
-import { startBackgroundJob } from './jobs/backgroundJobs.js';
 import { JOB_KIND, markJobFinished, markJobProcessing, readJobStatus } from './jobs/jobStatus.js';
-import { reportFileExists, saveReportFile } from './storage.service.js';
+import type { ReportOwner } from '../types/user.js';
+import { readReportDocument, REPORT_DOCUMENT, reportFileExists, saveReportFile, writeReportDocument } from './storage.service.js';
 
 /**
  * Runs Gemini extraction in the background and logs whether the JSON was created.
@@ -15,7 +15,7 @@ import { reportFileExists, saveReportFile } from './storage.service.js';
  * @param fileKey - Storage key of the report file
  * @param report - Metadata of the stored report
  */
-export async function extractInBackground(fileKey: string, report: UploadedReport): Promise<void> {
+async function extractInBackground(fileKey: string, report: UploadedReport): Promise<void> {
   try {
     const { jsonPath, extracted } = await extractReportFile(fileKey, report);
     await markJobFinished(report.id, JOB_KIND.EXTRACTION, REPORT_STATUS.DONE);
@@ -55,10 +55,11 @@ export interface IncomingFile {
  * Gemini extraction in the background (it stores the JSON next to the report when done).
  * Returns without waiting for Gemini. The original filename is never used as a path.
  * @param file - File parsed from the multipart request, if any
+ * @param ownerId - The logged-in user; only they may open the report
  * @returns Metadata for the stored report
  * @throws {AppError} 400 if no file was sent, 415 if the content is not a real PDF, JPG, or PNG
  */
-export async function saveReport(file: IncomingFile | undefined): Promise<UploadedReport> {
+export async function saveReport(file: IncomingFile | undefined, ownerId: string): Promise<UploadedReport> {
   if (!file) {
     throw new AppError(HTTP_STATUS.BAD_REQUEST, ERROR_CODES.NO_FILE, 'Choose a file to upload');
   }
@@ -70,6 +71,8 @@ export async function saveReport(file: IncomingFile | undefined): Promise<Upload
 
   const id = randomUUID();
   const { key } = await saveReportFile(id, type.extension, file.buffer, file.mimeType);
+  // Written before anything else can read the report, so it is never without an owner.
+  await writeReportDocument(id, REPORT_DOCUMENT.OWNER, { userId: ownerId } satisfies ReportOwner);
 
   const report: UploadedReport = {
     id,
@@ -79,14 +82,10 @@ export async function saveReport(file: IncomingFile | undefined): Promise<Upload
     uploadedAt: new Date().toISOString(),
   };
 
-  // The client gets its answer now; Gemini finishes in the background.
+  // The client gets its answer now; Gemini finishes in the background, in this process.
+  // The job stores its own status, so a restarted server still knows where it stands.
   await markJobProcessing(id, JOB_KIND.EXTRACTION);
-  try {
-    await startBackgroundJob({ type: 'extract', fileKey: key, report }, () => extractInBackground(key, report));
-  } catch (err) {
-    await markJobFinished(id, JOB_KIND.EXTRACTION, REPORT_STATUS.FAILED);
-    console.error(JSON.stringify({ level: 'error', message: 'Could not start extraction', reportId: id, cause: err instanceof Error ? err.message : String(err) }));
-  }
+  void extractInBackground(key, report);
   return report;
 }
 
@@ -131,4 +130,15 @@ export async function saveReportData(id: string, data: ReportData): Promise<Repo
   const report = { ...current, data, editedAt: new Date().toISOString() };
   await writeExtractedReport(report);
   return { id, status: REPORT_STATUS.DONE, report };
+}
+
+/**
+ * Tells whether a user may open a report: only the user who uploaded it.
+ * @param id - Report id (already validated as a UUID)
+ * @param userId - The logged-in user
+ * @returns True for the owner; false for anyone else, and for a report that does not exist
+ */
+export async function isReportOwner(id: string, userId: string): Promise<boolean> {
+  const owner = await readReportDocument<ReportOwner>(id, REPORT_DOCUMENT.OWNER);
+  return owner?.userId === userId;
 }

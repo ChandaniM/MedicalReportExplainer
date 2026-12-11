@@ -1,0 +1,9 @@
+{
+  "name": "medical-report-explainer-demo",
+  "private": true,
+  "type": "module",
+  "description": "Makes the sample report PDF and records the README demo. Runs inside the Playwright Docker image (see "Recording the demo" in README.md).",
+  "dependencies": {
+    "playwright": "1.66.0"
+  }
+}

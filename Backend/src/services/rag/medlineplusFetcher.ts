@@ -1,8 +1,8 @@
 import { MEDLINEPLUS_ORIGIN } from './medlineplusParser.js';
 
 /**
- * Downloads MedlinePlus pages politely. Shared by the local collector (npm run kb:collect) and
- * the AWS Lambda (lambda/kb-refresh), so both behave the same. Has no app config, on purpose.
+ * Downloads MedlinePlus pages politely, for the collector (npm run kb:collect, run by the
+ * knowledge-setup container). Has no app config, on purpose.
  */
 
 const REQUEST_TIMEOUT_MS = 20_000;

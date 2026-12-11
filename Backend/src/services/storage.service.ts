@@ -18,7 +18,13 @@ export const REPORT_DOCUMENT = Object.freeze({
   EXTRACTION_STATUS: '.extraction-status.json',
   /** Where the explanation job stands. */
   EXPLANATION_STATUS: '.explanation-status.json',
+  /** Which user uploaded the report; only that user may open it. */
+  OWNER: '.owner.json',
 });
+
+/** User accounts live under this key prefix (outside reports/, so report expiry never deletes them). */
+const USER_PREFIX = 'users/';
+const USER_SUFFIX = '.json';
 
 type ReportDocument = (typeof REPORT_DOCUMENT)[keyof typeof REPORT_DOCUMENT];
 
@@ -92,4 +98,31 @@ export async function readReportDocument<T>(id: string, document: ReportDocument
  */
 export async function writeReportDocument(id: string, document: ReportDocument, value: unknown): Promise<string> {
   return store.put(reportKey(id, document), JSON.stringify(value, null, JSON_INDENT), JSON_CONTENT_TYPE);
+}
+
+/**
+ * Builds the key of a user's account document.
+ * @param emailKey - Hash of the user's email (never the email itself, so keys hold no personal data)
+ */
+const userKey = (emailKey: string) => `${USER_PREFIX}${emailKey}${USER_SUFFIX}`;
+
+/**
+ * Creates a user's account document, only if none exists for this email.
+ * @param emailKey - Hash of the user's email
+ * @param value - The account to store
+ * @returns True when created, false when an account with this email already exists
+ */
+export async function createUserDocument(emailKey: string, value: unknown): Promise<boolean> {
+  return store.create(userKey(emailKey), JSON.stringify(value, null, JSON_INDENT), JSON_CONTENT_TYPE);
+}
+
+/**
+ * Reads a user's account document.
+ * @param emailKey - Hash of the user's email
+ * @returns The account, or null when there is none
+ * @throws When it exists but cannot be read or parsed
+ */
+export async function readUserDocument<T>(emailKey: string): Promise<T | null> {
+  const body = await store.get(userKey(emailKey));
+  return body ? (JSON.parse(body.toString('utf8')) as T) : null;
 }

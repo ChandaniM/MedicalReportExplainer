@@ -32,15 +32,21 @@ const envSchema = z.object({
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
   // Number of proxies in front of the API whose X-Forwarded-For can be trusted for the client IP
-  // (rate limiting). 0 locally; 1 behind a Lambda Function URL or one load balancer.
+  // (rate limiting). 0 with npm run dev; 1 behind nginx in Docker or one load balancer.
   TRUST_PROXY_HOPS: emptyAsUndefined(z.coerce.number().int().min(0).default(0)),
-  // How Gemini work (extraction, explanation) runs after the API has answered:
-  // "in-process" = in this Node process (local server), "lambda" = a separate async run of this
-  // Lambda function, because a Lambda is frozen as soon as it has answered.
-  BACKGROUND_JOBS: emptyAsUndefined(z.enum(['in-process', 'lambda']).default('in-process')),
   // A job still "processing" after this long is reported as failed (the run crashed or timed out),
   // so the user can try again instead of waiting forever.
   JOB_STALE_AFTER_MS: emptyAsUndefined(z.coerce.number().int().positive().default(10 * 60 * 1000)),
+  // Signs login sessions. A long random string; never commit it. Generate one with: openssl rand -base64 48
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters (generate one with: openssl rand -base64 48)'),
+  // How long a login lasts.
+  SESSION_TTL_HOURS: emptyAsUndefined(z.coerce.number().int().positive().default(12)),
+  // Cost of the password hash. 12 is a good default; tests use 4 to stay fast.
+  BCRYPT_ROUNDS: emptyAsUndefined(z.coerce.number().int().min(4).max(15).default(12)),
+  // Sign-up and login attempts per 15 minutes per IP (slows down password guessing).
+  AUTH_RATE_LIMIT_MAX: emptyAsUndefined(z.coerce.number().int().positive().default(20)),
+  // Send the session cookie over HTTPS only. Empty = on in production, off locally (http://localhost).
+  COOKIE_SECURE: emptyAsUndefined(z.stringbool().optional()),
   GEMINI_API_KEY: z.string().min(1, 'GEMINI_API_KEY is required (get one at https://aistudio.google.com/apikey)'),
   GEMINI_MODEL: emptyAsUndefined(z.string().min(1).default('gemini-flash-lite-latest')),
   GEMINI_API_BASE_URL: emptyAsUndefined(z.url().default('https://generativelanguage.googleapis.com/v1beta')),
@@ -65,13 +71,6 @@ const envSchema = z.object({
   RAG_MIN_SCORE: emptyAsUndefined(z.coerce.number().min(0).max(1).default(0.6)),
   // Size of each embedding (nomic-embed-text makes 768; Gemini supports 768, 1536 or 3072).
   EMBEDDING_DIMENSIONS: emptyAsUndefined(z.coerce.number().int().positive().default(768)),
-  // Knowledge ingest worker: pulls "new page" messages that S3 sends to this SQS queue when the
-  // kb-refresh Lambda saves a MedlinePlus page, then embeds and stores the page. Empty = worker off.
-  KB_INGEST_QUEUE_URL: emptyAsUndefined(z.url().optional()),
-  // Bucket and folder the Lambda saves pages to (only these are accepted), and their AWS region.
-  KB_BUCKET: emptyAsUndefined(z.string().min(3).default('medical-knowledge-278777648900')),
-  KB_PREFIX: emptyAsUndefined(z.string().min(1).default('knowledge/medlineplus/')),
-  KB_AWS_REGION: emptyAsUndefined(z.string().min(1).default('ap-southeast-2')),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -105,11 +104,15 @@ export const config = Object.freeze({
   rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
   rateLimitMax: env.RATE_LIMIT_MAX,
   trustProxyHops: env.TRUST_PROXY_HOPS,
+  auth: Object.freeze({
+    jwtSecret: env.JWT_SECRET,
+    sessionTtlHours: env.SESSION_TTL_HOURS,
+    bcryptRounds: env.BCRYPT_ROUNDS,
+    rateLimitMax: env.AUTH_RATE_LIMIT_MAX,
+    cookieSecure: env.COOKIE_SECURE ?? env.NODE_ENV === 'production',
+  }),
   backgroundJobs: Object.freeze({
-    mode: env.BACKGROUND_JOBS,
     staleAfterMs: env.JOB_STALE_AFTER_MS,
-    // Set by the Lambda runtime; the function invokes itself by this name.
-    functionName: process.env.AWS_LAMBDA_FUNCTION_NAME,
   }),
   gemini: Object.freeze({
     apiKey: env.GEMINI_API_KEY,
@@ -132,11 +135,5 @@ export const config = Object.freeze({
     ollamaUrl: env.OLLAMA_URL,
     ollamaModel: env.OLLAMA_EMBEDDING_MODEL,
     geminiModel: env.GEMINI_EMBEDDING_MODEL,
-  }),
-  knowledgeIngest: Object.freeze({
-    queueUrl: env.KB_INGEST_QUEUE_URL,
-    bucket: env.KB_BUCKET,
-    prefix: env.KB_PREFIX.endsWith('/') ? env.KB_PREFIX : `${env.KB_PREFIX}/`,
-    region: env.KB_AWS_REGION,
   }),
 });

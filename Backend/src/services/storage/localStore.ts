@@ -18,6 +18,18 @@ export function createLocalStore(root: string): ObjectStore {
       await writeFile(target, body);
       return target;
     },
+    async create(key, body) {
+      const target = filePath(key);
+      await mkdir(path.dirname(target), { recursive: true });
+      try {
+        // "wx" fails when the file already exists.
+        await writeFile(target, body, { flag: 'wx' });
+        return true;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false;
+        throw err;
+      }
+    },
     async get(key) {
       try {
         return await readFile(filePath(key));

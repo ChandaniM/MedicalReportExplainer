@@ -1,12 +1,19 @@
-# Local services for development: LocalStack (S3 for reports), Qdrant (vector database) and Ollama (free local embeddings).
-# Usage (from the project root): docker compose up -d
+# The whole app on one machine: frontend, backend, S3 storage (LocalStack), vector database (Qdrant),
+# free local embeddings (Ollama), and a one-time job that fills the medical knowledge library.
+#
+# Usage (from the project root), one command once GEMINI_API_KEY is set:
+#   cp .env.example .env          # first time only: put your Gemini key in .env
+#   docker compose up --build     # then open http://localhost:8080
+#
+# Only the frontend port is opened, and only on this machine. Data is kept in named volumes.
+# Nothing here reads Backend/.env (that file is for running the backend with npm run dev).
 services:
-  # Pretend AWS on this machine, S3 only. Stores uploaded reports and their JSON (bucket created by init-s3.sh).
+  # Pretend AWS on this machine, S3 only. Stores uploaded reports, their JSON, and user accounts.
   # Pinned: newer LocalStack images need a LocalStack account token (set LOCALSTACK_AUTH_TOKEN if this one asks for it).
   localstack:
     image: localstack/localstack:4.12
     ports:
-      # Only reachable from this machine.
+      # Only reachable from this machine (used when the backend runs outside Docker with npm run dev).
       - "127.0.0.1:4566:4566"
     environment:
       SERVICES: s3
@@ -16,13 +23,17 @@ services:
     volumes:
       - localstack-data:/var/lib/localstack
       - ./docker/localstack/init-s3.sh:/etc/localstack/init/ready.d/init-s3.sh:ro
+    healthcheck:
+      # Healthy once init-s3.sh has created the bucket.
+      test: ["CMD", "awslocal", "s3api", "head-bucket", "--bucket", "medical-reports"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
   # Vector database for the RAG knowledge library (MedlinePlus passages and their embeddings).
-  # Data is saved in the qdrant-data volume, so it survives restarts.
   qdrant:
     image: qdrant/qdrant:v1.20.0
     ports:
-      # Only reachable from this machine.
       - "127.0.0.1:6333:6333"
     volumes:
       - qdrant-data:/qdrant/storage
@@ -38,7 +49,6 @@ services:
   ollama:
     image: ollama/ollama:0.40.13
     ports:
-      # Only reachable from this machine.
       - "127.0.0.1:11434:11434"
     volumes:
       - ollama-data:/root/.ollama
@@ -48,7 +58,77 @@ services:
       timeout: 5s
       retries: 20
 
+  # One-time job: downloads the embedding model, collects the MedlinePlus lab-test pages (skips pages
+  # already saved in the knowledge-pages volume), and embeds them into Qdrant (skips unchanged pages).
+  # The first run takes several minutes; later runs finish in seconds. The app works while it runs,
+  # but explanations only get trusted sources once it has finished.
+  knowledge-setup:
+    build: ./Backend
+    environment: &backend-environment
+      NODE_ENV: production
+      # From .env next to this file. Docker stops with this message when it is missing.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env (copy .env.example to .env, get a key at https://aistudio.google.com/apikey)}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      # Local-only default so one command is enough; set JWT_SECRET in .env before anyone else can reach the app.
+      JWT_SECRET: ${JWT_SECRET:-local-docker-only-secret-change-me-before-sharing-0001}
+      STORAGE_DRIVER: s3
+      S3_BUCKET: medical-reports
+      S3_REGION: ap-south-1
+      S3_ENDPOINT: http://localstack:4566
+      S3_FORCE_PATH_STYLE: "true"
+      S3_ACCESS_KEY_ID: test
+      S3_SECRET_ACCESS_KEY: test
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ""
+      EMBEDDING_PROVIDER: ollama
+      OLLAMA_URL: http://ollama:11434
+      CORS_ORIGIN: http://localhost:8080
+      # nginx in the frontend container is the one proxy in front of the API.
+      TRUST_PROXY_HOPS: "1"
+      # The pages poll every 1.5 s, so the default of 100 requests per 15 minutes is too low.
+      RATE_LIMIT_MAX: "1000"
+      # Plain http://localhost: the login cookie cannot be Secure-only here.
+      COOKIE_SECURE: "false"
+    command: ["sh", "-c", "node dist/scripts/kbInit.js && node dist/scripts/kbCollect.js && node dist/scripts/kbIngest.js"]
+    volumes:
+      - knowledge-pages:/app/knowledge
+    depends_on:
+      qdrant:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    restart: "no"
+
+  # The Express API. Every setting is above (knowledge-setup); the key comes from .env.
+  backend:
+    build: ./Backend
+    environment: *backend-environment
+    depends_on:
+      localstack:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # The React app on nginx, which forwards /api to the backend (same site, so the login cookie works).
+  frontend:
+    build: ./Frontend
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   localstack-data:
   qdrant-data:
   ollama-data:
+  knowledge-pages:

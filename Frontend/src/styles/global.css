@@ -427,3 +427,26 @@ button:focus-visible { outline: 2px solid var(--color-text); outline-offset: 3px
 @media (max-width: 480px) {
   .dropzone { padding: 40px 16px; }
 }
+
+/* Login and sign-up */
+.auth { display: grid; gap: 14px; max-width: 420px; margin: 40px auto 0; }
+.auth__title { margin: 0; font-size: 1.5rem; }
+.auth__intro { margin: 0; color: var(--color-muted); line-height: 1.5; }
+.auth__form { display: grid; gap: 16px; }
+.auth__switch {
+  justify-self: center;
+  background: none;
+  color: var(--color-text);
+  text-decoration: underline;
+  padding: 4px 8px;
+  height: auto;
+}
+.auth__switch:hover:not(:disabled) { background: none; color: var(--color-muted); }
+.field__hint { font-size: 0.85rem; color: var(--color-muted); }
+.field__error { font-size: 0.85rem; color: var(--color-error); }
+.input[aria-invalid='true'] { border-color: var(--color-error); }
+
+/* Signed-in bar */
+.account-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-bottom: 20px; font-size: 0.9rem; color: var(--color-muted); }
+.account-bar__user strong { color: var(--color-text); font-weight: 600; overflow-wrap: anywhere; }
+.account-bar__logout { height: 36px; padding: 0 14px; }

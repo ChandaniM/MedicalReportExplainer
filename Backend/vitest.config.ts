@@ -13,6 +13,10 @@ export default defineConfig({
       GEMINI_RETRY_DELAY_MS: '1',
       // One app serves the whole reports suite, which makes more than the default 100 requests.
       RATE_LIMIT_MAX: '1000',
+      JWT_SECRET: 'test-secret-that-is-at-least-32-characters-long',
+      // Fast hashes keep the many sign-ups in the tests quick.
+      BCRYPT_ROUNDS: '4',
+      AUTH_RATE_LIMIT_MAX: '1000',
     },
   },
 });

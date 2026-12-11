@@ -13,7 +13,6 @@ import { getCriticalResult } from './rules/criticalValues.js';
 import { getSensitiveInfo, SENSITIVE_RESULT, type SensitiveInfo } from './rules/sensitiveTests.js';
 import { collectPersonalValues, purifyForAi } from './rules/privacyFilter.js';
 import { getTestStatus, needsAttention } from './rules/testStatus.js';
-import { startBackgroundJob } from './jobs/backgroundJobs.js';
 import { JOB_KIND, markJobFinished, markJobProcessing, readJobStatus } from './jobs/jobStatus.js';
 import { readReportDocument, REPORT_DOCUMENT, writeReportDocument } from './storage.service.js';
 
@@ -236,10 +235,10 @@ async function buildExplanation(report: ExtractedReport): Promise<{ explanation:
 
 /**
  * Writes the explanation and logs the outcome. Never throws: its status is stored instead.
- * Runs after the API has answered (in this process locally, as a separate Lambda run when deployed).
+ * Runs in this process after the API has answered.
  * @param report - The report to explain
  */
-export async function explainInBackground(report: ExtractedReport): Promise<void> {
+async function explainInBackground(report: ExtractedReport): Promise<void> {
   try {
     const { explanation, stats } = await buildExplanation(report);
     const filePath = await writeReportDocument(report.id, REPORT_DOCUMENT.EXPLANATION, explanation);
@@ -262,15 +261,6 @@ export async function explainInBackground(report: ExtractedReport): Promise<void
 }
 
 /**
- * Background-job entry point: explains a report from its latest saved data.
- * @param id - Report id
- */
-export async function explainReportById(id: string): Promise<void> {
-  const report = await getExtractedReportOrThrow(id);
-  await explainInBackground(report);
-}
-
-/**
  * Starts explaining a report in the background, from its latest saved data.
  * Asking again while it is already running does not start a second run.
  * @param id - Report id (already validated as a UUID)
@@ -281,12 +271,8 @@ export async function startExplanation(id: string): Promise<ExplanationResult> {
   const report = await getExtractedReportOrThrow(id);
   if ((await readJobStatus(id, JOB_KIND.EXPLANATION)) !== REPORT_STATUS.PROCESSING) {
     await markJobProcessing(id, JOB_KIND.EXPLANATION);
-    try {
-      await startBackgroundJob({ type: 'explain', reportId: id }, () => explainInBackground(report));
-    } catch (err) {
-      await markJobFinished(id, JOB_KIND.EXPLANATION, REPORT_STATUS.FAILED);
-      console.error(JSON.stringify({ level: 'error', message: 'Could not start explanation', reportId: id, cause: err instanceof Error ? err.message : String(err) }));
-    }
+    // Runs in this process after the answer; the job stores its own done / failed status.
+    void explainInBackground(report);
   }
   return { id, status: REPORT_STATUS.PROCESSING };
 }

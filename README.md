@@ -20,7 +20,7 @@
 - [How it keeps answers trustworthy](#how-it-keeps-answers-trustworthy)
 - [The big picture](#the-big-picture)
 - [What happens when you press "Explain"](#what-happens-when-you-press-explain)
-- [How the medical library is built and kept fresh](#how-the-medical-library-is-built-and-kept-fresh)
+- [How the medical library is built](#how-the-medical-library-is-built)
 - [Where everything runs](#where-everything-runs)
 - [Tech stack](#tech-stack)
 - [Project structure](#project-structure)
@@ -161,6 +161,12 @@ This is the part designed most carefully:
 
 ## The big picture
 
+![System overview: the browser talks to the frontend (nginx), which forwards /api to the backend; login and the owner check come first; the backend uses LocalStack S3, Ollama and Qdrant; explanations and chat reach Gemini only through the privacy filter, while reading a report sends the whole file](docs-assets/diagrams/system-overview.svg)
+
+*Drawn from the current code. Everything inside the box runs in Docker on your machine; only Gemini and medlineplus.gov are outside. Red dashed arrows are data leaving your machine.*
+
+The same picture as editable text:
+
 ```mermaid
 flowchart TB
     user(["User's browser"])
@@ -181,7 +187,7 @@ flowchart TB
     api --> s3
     api --> ollama
     api --> qdrant
-    api -- "cleaned data only" --> gemini
+    api -- "whole file (reading)<br/>cleaned data (explain, chat)" --> gemini
 
     setup -- "download pages" --> medline
     setup --> ollama

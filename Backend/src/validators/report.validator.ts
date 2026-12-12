@@ -1,36 +1,57 @@
 import { z } from 'zod';
+import { CHAT_LIMITS, ERROR_CODES, HTTP_STATUS, REPORT_LIMITS } from '../constants/index.js';
+import { AppError } from '../utils/AppError.js';
 
-import { MAX_TESTS_PER_REPORT } from '../constants/index.js';
+/** Route params for GET /reports/:id. The id must be a UUID, so it can never form a path like "../x". */
+export const reportIdParamsSchema = z.object({ id: z.uuid() });
 
-const MAX_TEST_NAME_LENGTH = 120;
-const MAX_VALUE_LENGTH = 60;
-const MAX_UNIT_LENGTH = 40;
-const MAX_RANGE_LENGTH = 120;
+/**
+ * Reads and validates the report id from route params.
+ * @param params - `req.params`
+ * @returns The report id
+ * @throws {AppError} 400 if the id is not a valid report id
+ */
+export function parseReportId(params: unknown): string {
+  const parsed = reportIdParamsSchema.safeParse(params);
+  if (!parsed.success) {
+    throw new AppError(HTTP_STATUS.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR, 'Invalid report id');
+  }
+  return parsed.data.id;
+}
 
-/** Route params carrying a report id. */
-export const reportIdParams = z.object({
-  id: z.uuid('Report not found'),
-});
+const text = z.string().trim().max(REPORT_LIMITS.TEXT_MAX);
+const optionalText = text.nullable().transform((value) => (value === '' ? null : value));
 
-/** One reviewed test row. `id` is present for rows that came from the report. */
-const testInput = z.object({
-  id: z.uuid().optional(),
-  name: z.string().trim().min(1, 'Enter the test name').max(MAX_TEST_NAME_LENGTH),
-  value: z.string().trim().min(1, 'Enter the result').max(MAX_VALUE_LENGTH),
-  unit: z.string().trim().max(MAX_UNIT_LENGTH).default(''),
-  referenceRange: z.string().trim().max(MAX_RANGE_LENGTH).default(''),
-});
-
-/** Body for PUT /reports/:id/tests: the full corrected list, in display order. */
-export const replaceTestsBody = z.object({
+/** Body of PUT /reports/:id: the report data as edited by the user. Mirrors ReportData. */
+export const reportDataSchema = z.object({
+  patient: z.object({ name: optionalText, age: optionalText, sex: optionalText, patientId: optionalText }),
+  report: z.object({
+    lab: optionalText,
+    reportType: optionalText,
+    collectedOn: optionalText,
+    reportedOn: optionalText,
+    doctor: optionalText,
+  }),
   tests: z
-    .array(testInput)
-    .max(MAX_TESTS_PER_REPORT)
-    .refine((tests) => {
-      const ids = tests.map((test) => test.id).filter(Boolean);
-      return new Set(ids).size === ids.length;
-    }, 'Each test can appear only once'),
+    .array(
+      z.object({
+        section: optionalText,
+        name: text.min(1, 'Every test needs a name'),
+        value: text,
+        unit: optionalText,
+        range: optionalText,
+        flag: z.enum(['HIGH', 'LOW', 'ABNORMAL']).nullable(),
+      }),
+    )
+    .max(REPORT_LIMITS.TESTS_MAX),
+  notes: z.array(z.string().trim().min(1).max(REPORT_LIMITS.NOTE_MAX)).max(REPORT_LIMITS.NOTES_MAX),
 });
 
-export type ReportIdParams = z.infer<typeof reportIdParams>;
-export type ReplaceTestsBody = z.infer<typeof replaceTestsBody>;
+/** Body of POST /reports/:id/questions. */
+export const questionSchema = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(1, 'Type a question')
+    .max(CHAT_LIMITS.QUESTION_MAX, `Questions can be up to ${CHAT_LIMITS.QUESTION_MAX} characters`),
+});

@@ -1,29 +1,22 @@
-import { existsSync } from 'node:fs';
-
 import { defineConfig } from 'vitest/config';
-
-const ROOT_ENV = '../.env';
-// Tests reuse the docker-compose Postgres (host port 5433) with a separate database.
-if (existsSync(ROOT_ENV)) process.loadEnvFile(ROOT_ENV);
-const pgUser = process.env.POSTGRES_USER ?? 'medreport';
-const pgPassword = process.env.POSTGRES_PASSWORD ?? '';
 
 export default defineConfig({
   test: {
     environment: 'node',
-    globalSetup: ['tests/globalSetup.ts'],
-    // Integration tests share one test database, so files run one at a time.
-    fileParallelism: false,
+    include: ['tests/**/*.test.ts'],
     env: {
       NODE_ENV: 'test',
-      DATABASE_URL: process.env.TEST_DATABASE_URL ?? `postgres://${pgUser}:${pgPassword}@localhost:5433/medreport_test`,
-      MIGRATIONS_DIR: '../db/migrations',
+      STORAGE_DRIVER: 'local',
+      UPLOAD_DIR: 'tmp-test-uploads',
+      GEMINI_API_KEY: 'test-key',
+      GEMINI_MODEL: 'test-model',
+      GEMINI_RETRY_DELAY_MS: '1',
+      // One app serves the whole reports suite, which makes more than the default 100 requests.
+      RATE_LIMIT_MAX: '1000',
       JWT_SECRET: 'test-secret-that-is-at-least-32-characters-long',
-      S3_BUCKET: 'test-bucket',
-      S3_ACCESS_KEY: 'test',
-      S3_SECRET_KEY: 'test',
-      S3_ENDPOINT: '',
-      LOG_LEVEL: 'silent',
+      // Fast hashes keep the many sign-ups in the tests quick.
+      BCRYPT_ROUNDS: '4',
+      AUTH_RATE_LIMIT_MAX: '1000',
     },
   },
 });

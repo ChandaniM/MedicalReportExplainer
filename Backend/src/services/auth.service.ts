@@ -1,88 +1,102 @@
-import { ERROR_CODE, HTTP_STATUS } from '../constants/index.js';
-import { listFileKeysForUser } from '../repositories/report.repository.js';
-import { createUser, deleteUser, findUserByEmail, findUserById } from '../repositories/user.repository.js';
-import type { PublicUser, Sex } from '../types/models.js';
+import { createHash, randomUUID } from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import { jwtVerify, SignJWT } from 'jose';
+import { config } from '../config/index.js';
+import { AUTH_MESSAGES, ERROR_CODES, HTTP_STATUS } from '../constants/index.js';
+import type { PublicUser, StoredUser } from '../types/user.js';
 import { AppError } from '../utils/AppError.js';
-import type { ServiceDeps } from './deps.js';
-import { hashPassword, verifyPassword } from './security.js';
-import { removeFiles } from './storage/removeFiles.js';
+import type { Credentials } from '../validators/auth.validator.js';
+import { createUserDocument, readUserDocument } from './storage.service.js';
 
-// Compared against when the email is unknown, so login takes the same time either way.
-const DUMMY_HASH = '$2b$12$6983MoOLiDyaN5GBkSCVSeLRghxWkOs2q2TLsQ.D9wVeO/pkI8Jg.';
+const JWT_ALGORITHM = 'HS256';
+const SECONDS_PER_HOUR = 3600;
+const secretKey = new TextEncoder().encode(config.auth.jwtSecret);
 
-export interface SignupInput {
-  email: string;
-  password: string;
-  name: string;
-  sex?: Sex | null;
-  dateOfBirth?: string | null;
-}
+/**
+ * Hash compared against when the email has no account, so a wrong email takes as long as a wrong
+ * password and accounts cannot be found by timing.
+ */
+const DUMMY_HASH = bcrypt.hashSync('no-account-with-this-email', config.auth.bcryptRounds);
 
-export interface AuthResult {
-  token: string;
-  user: PublicUser;
+/**
+ * The storage key for an email: its SHA-256, so object keys never contain the email.
+ * @param email - Already lower-cased email
+ * @returns Hex hash
+ */
+function emailKey(email: string): string {
+  return createHash('sha256').update(email).digest('hex');
 }
 
 /**
- * Creates an account. Consent is enforced by the validator; the row stores consent_at.
- * @param deps - Service dependencies
- * @param input - Validated signup fields
- * @returns A login token and the new user
- * @throws {AppError} 409 EMAIL_TAKEN when the email is registered
+ * The part of a stored user that may be shared.
+ * @param user - Stored user
+ * @returns Id and email
  */
-export async function signup(deps: ServiceDeps, input: SignupInput): Promise<AuthResult> {
-  const user = await createUser(deps.db, {
-    email: input.email.toLowerCase(),
-    passwordHash: await hashPassword(input.password),
-    name: input.name,
-    sex: input.sex ?? null,
-    dateOfBirth: input.dateOfBirth ?? null,
-  });
-  if (!user) throw new AppError(HTTP_STATUS.CONFLICT, ERROR_CODE.EMAIL_TAKEN, 'An account with this email already exists.');
-  return { token: deps.tokens.sign(user.id), user };
+const toPublicUser = ({ id, email }: StoredUser): PublicUser => ({ id, email });
+
+/**
+ * Creates an account. The password is hashed with bcrypt; it is never stored or logged.
+ * @param credentials - Validated email (lower-cased) and password
+ * @returns The new user
+ * @throws {AppError} 409 when an account with this email already exists
+ */
+export async function signup({ email, password }: Credentials): Promise<PublicUser> {
+  const user: StoredUser = {
+    id: randomUUID(),
+    email,
+    passwordHash: await bcrypt.hash(password, config.auth.bcryptRounds),
+    createdAt: new Date().toISOString(),
+  };
+  if (!(await createUserDocument(emailKey(email), user))) {
+    throw new AppError(HTTP_STATUS.CONFLICT, ERROR_CODES.EMAIL_TAKEN, AUTH_MESSAGES.EMAIL_TAKEN);
+  }
+  return toPublicUser(user);
 }
 
 /**
  * Checks an email and password.
- * @param deps - Service dependencies
- * @param email - Email as typed
- * @param password - Password as typed
- * @returns A login token and the user
- * @throws {AppError} 401 INVALID_CREDENTIALS without saying which part was wrong
- */
-export async function login(deps: ServiceDeps, email: string, password: string): Promise<AuthResult> {
-  const found = await findUserByEmail(deps.db, email.toLowerCase());
-  const matches = await verifyPassword(password, found?.passwordHash ?? DUMMY_HASH);
-  if (!found || !matches) {
-    throw new AppError(HTTP_STATUS.UNAUTHORIZED, ERROR_CODE.INVALID_CREDENTIALS, 'Email or password is incorrect.');
-  }
-  const { passwordHash: _omit, ...user } = found;
-  return { token: deps.tokens.sign(user.id), user };
-}
-
-/**
- * Loads the signed-in user's profile.
- * @param deps - Service dependencies
- * @param userId - From the verified token
+ * @param credentials - Validated email (lower-cased) and password
  * @returns The user
- * @throws {AppError} 401 when the account no longer exists
+ * @throws {AppError} 401 with the same message for a wrong email and a wrong password
  */
-export async function getMe(deps: ServiceDeps, userId: string): Promise<PublicUser> {
-  const user = await findUserById(deps.db, userId);
-  if (!user) throw new AppError(HTTP_STATUS.UNAUTHORIZED, ERROR_CODE.UNAUTHORIZED, 'Please sign in again.');
-  return user;
+export async function login({ email, password }: Credentials): Promise<PublicUser> {
+  const user = await readUserDocument<StoredUser>(emailKey(email));
+  const matches = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
+  if (!user || !matches) {
+    throw new AppError(HTTP_STATUS.UNAUTHORIZED, ERROR_CODES.INVALID_LOGIN, AUTH_MESSAGES.INVALID_LOGIN);
+  }
+  return toPublicUser(user);
 }
 
 /**
- * Deletes the account: every stored file first, then the user row, which cascades to
- * reports, results, explanations and jobs. If file deletion fails nothing is removed,
- * so the user can safely try again.
- * @param deps - Service dependencies
- * @param userId - From the verified token
- * @throws {AppError} 502 STORAGE_ERROR when files could not be deleted
+ * Makes a signed session token for the login cookie.
+ * @param user - The logged-in user
+ * @returns A JWT that expires after SESSION_TTL_HOURS
  */
-export async function deleteAccount(deps: ServiceDeps, userId: string): Promise<void> {
-  const keys = await listFileKeysForUser(deps.db, userId);
-  await removeFiles(deps, keys);
-  await deleteUser(deps.db, userId);
+export async function createSessionToken(user: PublicUser): Promise<string> {
+  return new SignJWT({ email: user.email })
+    .setProtectedHeader({ alg: JWT_ALGORITHM })
+    .setSubject(user.id)
+    .setIssuedAt()
+    .setExpirationTime(`${config.auth.sessionTtlHours}h`)
+    .sign(secretKey);
+}
+
+/** How long the session cookie lives, in milliseconds (same as the token). */
+export const sessionMaxAgeMs = (): number => config.auth.sessionTtlHours * SECONDS_PER_HOUR * 1000;
+
+/**
+ * Reads a session token.
+ * @param token - Value of the session cookie
+ * @returns The user, or null when the token is missing, forged or expired
+ */
+export async function verifySessionToken(token: string | undefined): Promise<PublicUser | null> {
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, secretKey, { algorithms: [JWT_ALGORITHM] });
+    if (typeof payload.sub !== 'string' || typeof payload.email !== 'string') return null;
+    return { id: payload.sub, email: payload.email };
+  } catch {
+    return null;
+  }
 }

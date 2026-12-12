@@ -1,65 +1,47 @@
-import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
-
-import { ERROR_CODE, HTTP_STATUS, type ErrorCode } from '../constants/index.js';
+import type { NextFunction, Request, Response } from 'express';
+import { config } from '../config/index.js';
+import { ERROR_CODES, HTTP_STATUS } from '../constants/index.js';
 import { AppError } from '../utils/AppError.js';
 
-const CLIENT_ERROR_MIN = 400;
-const SERVER_ERROR_MIN = 500;
-const NOT_ACCEPTABLE = 406;
-
-/** Safe codes and messages for framework errors, keyed by HTTP status. */
-const FRAMEWORK_ERRORS: Record<number, { code: ErrorCode; message: string }> = {
-  [HTTP_STATUS.PAYLOAD_TOO_LARGE]: { code: ERROR_CODE.FILE_TOO_LARGE, message: 'The file is too large.' },
-  [HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE]: { code: ERROR_CODE.UNSUPPORTED_FILE, message: 'This content type is not supported.' },
-  [NOT_ACCEPTABLE]: { code: ERROR_CODE.FILE_REQUIRED, message: 'Send the report as a multipart file upload.' },
-  [HTTP_STATUS.TOO_MANY_REQUESTS]: { code: ERROR_CODE.RATE_LIMITED, message: 'Too many requests. Please wait and try again.' },
-};
-
 /**
- * Sends the standard error envelope.
- * @param reply - The reply
- * @param status - HTTP status
- * @param code - Stable error code
- * @param message - Safe message
- * @param details - Optional field details
+ * Catches requests that matched no route and forwards a 404 AppError.
+ * @param _req - Express request (unused)
+ * @param _res - Express response (unused)
+ * @param next - Receives the 404 error
  */
-function sendError(reply: FastifyReply, status: number, code: ErrorCode, message: string, details?: unknown): void {
-  void reply.status(status).send({ success: false, error: { code, message, ...(details ? { details } : {}) } });
+export function notFound(_req: Request, _res: Response, next: NextFunction): void {
+  next(new AppError(HTTP_STATUS.NOT_FOUND, ERROR_CODES.NOT_FOUND, 'Route not found'));
 }
 
 /**
- * Global error handler. Expected errors keep their status and message; anything
- * unexpected is logged and returned as a generic 500, never with a stack or SQL detail.
- * @param error - What was thrown
- * @param request - The request (its logger carries the request id)
- * @param reply - The reply
+ * Global error handler: logs the error and returns the standard error JSON shape.
+ * Hides internal details of unexpected errors in production.
+ * @param err - Any thrown error
+ * @param req - Express request (for the request id)
+ * @param res - Express response
+ * @param _next - Required by Express to recognise an error handler
  */
-export function errorHandler(error: FastifyError | AppError | Error, request: FastifyRequest, reply: FastifyReply): void {
-  if (error instanceof AppError) {
-    sendError(reply, error.status, error.code, error.message, error.details);
-    return;
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
+  const isKnown = err instanceof AppError;
+  const status = isKnown ? err.status : HTTP_STATUS.INTERNAL_SERVER_ERROR;
+  const code = isKnown ? err.code : ERROR_CODES.INTERNAL_ERROR;
+  const message = err instanceof Error ? err.message : 'Unknown error';
+
+  if (config.nodeEnv !== 'test') {
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        requestId: req.id,
+        code,
+        message,
+        cause: err instanceof Error && err.cause instanceof Error ? err.cause.message : undefined,
+        stack: config.isProduction || !(err instanceof Error) ? undefined : err.stack,
+      }),
+    );
   }
 
-  const status = 'statusCode' in error && typeof error.statusCode === 'number' ? error.statusCode : HTTP_STATUS.INTERNAL;
-  if (status >= CLIENT_ERROR_MIN && status < SERVER_ERROR_MIN) {
-    const known = FRAMEWORK_ERRORS[status];
-    if (known) {
-      sendError(reply, status, known.code, known.message);
-    } else {
-      sendError(reply, HTTP_STATUS.BAD_REQUEST, ERROR_CODE.VALIDATION_ERROR, 'The request could not be understood.');
-    }
-    return;
-  }
-
-  request.log.error({ err: error }, 'Unhandled error');
-  sendError(reply, HTTP_STATUS.INTERNAL, ERROR_CODE.INTERNAL_ERROR, 'Something went wrong. Please try again.');
-}
-
-/**
- * 404 for unknown routes, in the standard envelope.
- * @param _request - The request
- * @param reply - The reply
- */
-export function notFoundHandler(_request: FastifyRequest, reply: FastifyReply): void {
-  sendError(reply, HTTP_STATUS.NOT_FOUND, ERROR_CODE.NOT_FOUND, 'Not found.');
+  res.status(status).json({
+    success: false,
+    error: { code, message: !isKnown && config.isProduction ? 'Something went wrong' : message },
+  });
 }

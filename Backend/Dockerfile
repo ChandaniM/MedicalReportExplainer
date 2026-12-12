@@ -1,21 +1,24 @@
-# Build context is the repo root (it needs db/migrations). See docker-compose.yml.
-FROM node:20-slim AS build
-WORKDIR /app
-COPY Backend/package.json Backend/package-lock.json ./
-RUN npm ci
-COPY Backend/tsconfig.json Backend/tsconfig.build.json ./
-COPY Backend/src ./src
-RUN npm run build && npm prune --omit=dev
+# Backend API image: Express + TypeScript, compiled to plain Node.
+# Built and started by the project's docker-compose.yml (docker compose up --build).
 
-FROM node:20-slim
+# ---- Build: install every dependency and compile TypeScript ----
+FROM node:22-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY tsconfig.json tsconfig.build.json ./
+COPY src ./src
+RUN npx tsc -p tsconfig.build.json
+
+# ---- Run: production dependencies and compiled code only ----
+FROM node:22-slim
 ENV NODE_ENV=production
 WORKDIR /app
-COPY --from=build /app/node_modules ./node_modules
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY --from=build /app/dist ./dist
-COPY Backend/package.json ./
-COPY db/migrations ./db/migrations
+# The knowledge-library job writes collected MedlinePlus pages here (mounted from Backend/knowledge).
+RUN mkdir -p knowledge && chown node:node knowledge
 USER node
-EXPOSE 8000
-HEALTHCHECK --interval=5s --timeout=3s --retries=20 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8000)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+EXPOSE 4000
 CMD ["node", "dist/server.js"]

@@ -1,33 +1,13 @@
 import { z } from 'zod';
+import { AUTH } from '../constants/index.js';
 
-import { SEX_VALUES } from '../constants/index.js';
-
-const MAX_EMAIL_LENGTH = 254;
-const MIN_PASSWORD_LENGTH = 8;
-const MAX_PASSWORD_LENGTH = 128;
-const MAX_NAME_LENGTH = 100;
-
-/** Body for POST /auth/signup. Consent must be exactly `true`. */
-export const signupBody = z.object({
-  email: z.email('Enter a valid email address').max(MAX_EMAIL_LENGTH),
+/** Body of POST /auth/signup and POST /auth/login. */
+export const credentialsSchema = z.object({
+  email: z.string().trim().toLowerCase().max(AUTH.EMAIL_MAX).pipe(z.email('Enter a valid email address')),
   password: z
     .string()
-    .min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`)
-    .max(MAX_PASSWORD_LENGTH),
-  name: z.string().trim().min(1, 'Enter your name').max(MAX_NAME_LENGTH),
-  sex: z.enum(SEX_VALUES).nullish(),
-  dateOfBirth: z.iso
-    .date('Use the format YYYY-MM-DD')
-    .refine((value) => new Date(value) <= new Date(), 'Date of birth cannot be in the future')
-    .nullish(),
-  consent: z.literal(true, { error: 'Please agree to the data notice to create an account' }),
+    .min(AUTH.PASSWORD_MIN, `Password must be at least ${AUTH.PASSWORD_MIN} characters`)
+    .max(AUTH.PASSWORD_MAX, `Password can be up to ${AUTH.PASSWORD_MAX} characters`),
 });
 
-/** Body for POST /auth/login. Length limits stop huge inputs reaching bcrypt. */
-export const loginBody = z.object({
-  email: z.email('Enter a valid email address').max(MAX_EMAIL_LENGTH),
-  password: z.string().min(1, 'Enter your password').max(MAX_PASSWORD_LENGTH),
-});
-
-export type SignupBody = z.infer<typeof signupBody>;
-export type LoginBody = z.infer<typeof loginBody>;
+export type Credentials = z.infer<typeof credentialsSchema>;

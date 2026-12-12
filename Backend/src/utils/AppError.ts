@@ -1,18 +1,14 @@
-import type { ErrorCode } from '../constants/index.js';
-
-/** An expected error with an HTTP status and a stable code. Its message is safe to show users. */
+/** Operational error carrying an HTTP status and a stable machine-readable code. */
 export class AppError extends Error {
   /**
-   * @param status - HTTP status code
-   * @param code - Stable machine-readable error code
-   * @param message - Message that is safe to return to the client
-   * @param details - Optional extra detail, such as field-level validation issues
+   * @param status - HTTP status code to send
+   * @param code - Stable error code, e.g. "INVALID_FILE_TYPE"
+   * @param message - Human-readable message safe to show the user
    */
   constructor(
     public readonly status: number,
-    public readonly code: ErrorCode,
+    public readonly code: string,
     message: string,
-    public readonly details?: unknown,
   ) {
     super(message);
     this.name = 'AppError';

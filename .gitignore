@@ -1,8 +1,8 @@
 Skills
-DATA
+software-factory 2
+docs
+# Local secrets for docker compose (GEMINI_API_KEY). Never commit.
 .env
-.env.*
-!.env.example
 
-feature.md
-requirement.md
+# Archify diagram workspace (generated)
+.archify/

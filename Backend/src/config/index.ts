@@ -1,53 +1,139 @@
+import 'dotenv/config';
 import { z } from 'zod';
 
-const BYTES_PER_MB = 1024 * 1024;
-const MIN_JWT_SECRET_LENGTH = 32;
+/**
+ * Treats an empty env value (e.g. `GEMINI_MODEL=`) as unset, so the default applies.
+ * @param schema - Schema for the value when it is set
+ * @returns Schema that maps "" to undefined before validating
+ */
+function emptyAsUndefined<T extends z.ZodType>(schema: T) {
+  return z.preprocess((value) => (value === '' ? undefined : value), schema);
+}
 
-/** Every environment variable the API reads, validated once at startup. */
+/** Schema describing every environment variable the API needs. */
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().positive().default(8000),
-  HOST: z.string().default('0.0.0.0'),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  DATABASE_URL: z.string().min(1),
-  MIGRATIONS_DIR: z.string().default('../db/migrations'),
-  JWT_SECRET: z.string().min(MIN_JWT_SECRET_LENGTH),
-  JWT_EXPIRES_IN: z.string().default('7d'),
-  CORS_ORIGIN: z.string().default('http://localhost:3000'),
-  // Empty means real AWS S3; set it for LocalStack or another S3-compatible store.
-  S3_ENDPOINT: z.preprocess((value) => (value === '' ? undefined : value), z.url().optional()),
-  S3_REGION: z.string().default('ap-south-1'),
-  S3_BUCKET: z.string().min(1),
-  S3_ACCESS_KEY: z.string().min(1),
-  S3_SECRET_KEY: z.string().min(1),
-  S3_FORCE_PATH_STYLE: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((value) => value === 'true'),
-  MAX_UPLOAD_MB: z.coerce.number().positive().default(10),
-  UPLOADS_PER_HOUR: z.coerce.number().int().positive().default(10),
-  LOGIN_ATTEMPTS_PER_MINUTE: z.coerce.number().int().positive().default(5),
-  SIGNUPS_PER_HOUR: z.coerce.number().int().positive().default(20),
-  GLOBAL_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(120),
+  PORT: z.coerce.number().int().positive().default(4000),
+  CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  // Where reports and their JSON are kept: "s3" = S3 bucket (LocalStack locally, real S3 when deployed),
+  // "local" = the UPLOAD_DIR folder (used by the tests).
+  STORAGE_DRIVER: emptyAsUndefined(z.enum(['s3', 'local']).default('s3')),
+  UPLOAD_DIR: z.string().min(1).default('uploads'),
+  S3_BUCKET: emptyAsUndefined(z.string().min(3).default('medical-reports')),
+  S3_REGION: emptyAsUndefined(z.string().min(1).default('ap-south-1')),
+  // LocalStack: http://localhost:4566. Empty = real AWS S3.
+  S3_ENDPOINT: emptyAsUndefined(z.url().optional()),
+  // LocalStack needs path-style URLs (http://localhost:4566/bucket/key).
+  S3_FORCE_PATH_STYLE: emptyAsUndefined(z.stringbool().default(false)),
+  // Empty = the AWS default credentials (e.g. the server's IAM role). LocalStack accepts "test"/"test".
+  S3_ACCESS_KEY_ID: emptyAsUndefined(z.string().min(1).optional()),
+  S3_SECRET_ACCESS_KEY: emptyAsUndefined(z.string().min(1).optional()),
+  MAX_FILE_SIZE_MB: z.coerce.number().positive().default(10),
+  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+  // Number of proxies in front of the API whose X-Forwarded-For can be trusted for the client IP
+  // (rate limiting). 0 with npm run dev; 1 behind nginx in Docker or one load balancer.
+  TRUST_PROXY_HOPS: emptyAsUndefined(z.coerce.number().int().min(0).default(0)),
+  // A job still "processing" after this long is reported as failed (the run crashed or timed out),
+  // so the user can try again instead of waiting forever.
+  JOB_STALE_AFTER_MS: emptyAsUndefined(z.coerce.number().int().positive().default(10 * 60 * 1000)),
+  // Signs login sessions. A long random string; never commit it. Generate one with: openssl rand -base64 48
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters (generate one with: openssl rand -base64 48)'),
+  // How long a login lasts.
+  SESSION_TTL_HOURS: emptyAsUndefined(z.coerce.number().int().positive().default(12)),
+  // Cost of the password hash. 12 is a good default; tests use 4 to stay fast.
+  BCRYPT_ROUNDS: emptyAsUndefined(z.coerce.number().int().min(4).max(15).default(12)),
+  // Sign-up and login attempts per 15 minutes per IP (slows down password guessing).
+  AUTH_RATE_LIMIT_MAX: emptyAsUndefined(z.coerce.number().int().positive().default(20)),
+  // Send the session cookie over HTTPS only. Empty = on in production, off locally (http://localhost).
+  COOKIE_SECURE: emptyAsUndefined(z.stringbool().optional()),
+  GEMINI_API_KEY: z.string().min(1, 'GEMINI_API_KEY is required (get one at https://aistudio.google.com/apikey)'),
+  GEMINI_MODEL: emptyAsUndefined(z.string().min(1).default('gemini-flash-lite-latest')),
+  GEMINI_API_BASE_URL: emptyAsUndefined(z.url().default('https://generativelanguage.googleapis.com/v1beta')),
+  GEMINI_TIMEOUT_MS: emptyAsUndefined(z.coerce.number().int().positive().default(90_000)),
+  GEMINI_MAX_OUTPUT_TOKENS: emptyAsUndefined(z.coerce.number().int().positive().default(8192)),
+  // "minimal" keeps thinking (and its tokens) near zero; extraction does not need reasoning.
+  GEMINI_THINKING_LEVEL: emptyAsUndefined(z.enum(['minimal', 'low', 'medium', 'high']).default('minimal')),
+  GEMINI_RETRY_DELAY_MS: emptyAsUndefined(z.coerce.number().int().positive().default(1000)),
+  // Vector database (Qdrant) for the RAG knowledge library. Start it with: docker compose up -d qdrant
+  QDRANT_URL: emptyAsUndefined(z.url().default('http://localhost:6333')),
+  // Empty for local Qdrant; required for Qdrant Cloud or a secured server.
+  QDRANT_API_KEY: emptyAsUndefined(z.string().min(1).optional()),
+  QDRANT_COLLECTION: emptyAsUndefined(z.string().min(1).default('medical_knowledge')),
+  // Who turns text into embeddings for the knowledge library:
+  // "ollama" = free model on this machine (docker compose up -d ollama), "gemini" = Gemini API (daily limit on the free tier).
+  EMBEDDING_PROVIDER: emptyAsUndefined(z.enum(['ollama', 'gemini']).default('ollama')),
+  OLLAMA_URL: emptyAsUndefined(z.url().default('http://localhost:11434')),
+  OLLAMA_EMBEDDING_MODEL: emptyAsUndefined(z.string().min(1).default('nomic-embed-text')),
+  GEMINI_EMBEDDING_MODEL: emptyAsUndefined(z.string().min(1).default('gemini-embedding-001')),
+  // Lowest search score (0-1) for a library passage to count as a match for a test or question.
+  // Below it, the app says it has no trusted information instead of explaining.
+  RAG_MIN_SCORE: emptyAsUndefined(z.coerce.number().min(0).max(1).default(0.6)),
+  // Size of each embedding (nomic-embed-text makes 768; Gemini supports 768, 1536 or 3072).
+  EMBEDDING_DIMENSIONS: emptyAsUndefined(z.coerce.number().int().positive().default(768)),
 });
 
-export type Config = z.infer<typeof envSchema> & { MAX_UPLOAD_BYTES: number; CORS_ORIGINS: string[] };
-
-/**
- * Parses and validates environment variables.
- * @param env - The environment to read; defaults to process.env
- * @returns A frozen config object
- * @throws {Error} Listing every missing or invalid variable, so startup fails fast
- */
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = envSchema.safeParse(env);
-  if (!parsed.success) {
-    const problems = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
-    throw new Error(`Invalid environment configuration: ${problems}`);
-  }
-  return Object.freeze({
-    ...parsed.data,
-    MAX_UPLOAD_BYTES: parsed.data.MAX_UPLOAD_MB * BYTES_PER_MB,
-    CORS_ORIGINS: parsed.data.CORS_ORIGIN.split(',').map((origin) => origin.trim()),
-  });
+const parsed = envSchema.safeParse(process.env);
+if (!parsed.success) {
+  // Fail fast: never start the server with missing or invalid config.
+  console.error('Invalid environment configuration:', z.flattenError(parsed.error).fieldErrors);
+  process.exit(1);
 }
+
+const env = parsed.data;
+const BYTES_PER_MB = 1024 * 1024;
+
+/** Single, frozen source of runtime configuration. */
+export const config = Object.freeze({
+  nodeEnv: env.NODE_ENV,
+  isProduction: env.NODE_ENV === 'production',
+  port: env.PORT,
+  corsOrigins: env.CORS_ORIGIN.split(',').map((origin) => origin.trim()),
+  uploadDir: env.UPLOAD_DIR,
+  storage: Object.freeze({
+    driver: env.STORAGE_DRIVER,
+    bucket: env.S3_BUCKET,
+    region: env.S3_REGION,
+    endpoint: env.S3_ENDPOINT,
+    forcePathStyle: env.S3_FORCE_PATH_STYLE,
+    accessKeyId: env.S3_ACCESS_KEY_ID,
+    secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+  }),
+  maxFileSizeMb: env.MAX_FILE_SIZE_MB,
+  maxFileSizeBytes: Math.floor(env.MAX_FILE_SIZE_MB * BYTES_PER_MB),
+  rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
+  rateLimitMax: env.RATE_LIMIT_MAX,
+  trustProxyHops: env.TRUST_PROXY_HOPS,
+  auth: Object.freeze({
+    jwtSecret: env.JWT_SECRET,
+    sessionTtlHours: env.SESSION_TTL_HOURS,
+    bcryptRounds: env.BCRYPT_ROUNDS,
+    rateLimitMax: env.AUTH_RATE_LIMIT_MAX,
+    cookieSecure: env.COOKIE_SECURE ?? env.NODE_ENV === 'production',
+  }),
+  backgroundJobs: Object.freeze({
+    staleAfterMs: env.JOB_STALE_AFTER_MS,
+  }),
+  gemini: Object.freeze({
+    apiKey: env.GEMINI_API_KEY,
+    model: env.GEMINI_MODEL,
+    baseUrl: env.GEMINI_API_BASE_URL,
+    timeoutMs: env.GEMINI_TIMEOUT_MS,
+    maxOutputTokens: env.GEMINI_MAX_OUTPUT_TOKENS,
+    thinkingLevel: env.GEMINI_THINKING_LEVEL,
+    retryDelayMs: env.GEMINI_RETRY_DELAY_MS,
+  }),
+  qdrant: Object.freeze({
+    url: env.QDRANT_URL,
+    apiKey: env.QDRANT_API_KEY,
+    collection: env.QDRANT_COLLECTION,
+    embeddingDimensions: env.EMBEDDING_DIMENSIONS,
+    minScore: env.RAG_MIN_SCORE,
+  }),
+  embedding: Object.freeze({
+    provider: env.EMBEDDING_PROVIDER,
+    ollamaUrl: env.OLLAMA_URL,
+    ollamaModel: env.OLLAMA_EMBEDDING_MODEL,
+    geminiModel: env.GEMINI_EMBEDDING_MODEL,
+  }),
+});
